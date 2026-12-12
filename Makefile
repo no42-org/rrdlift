@@ -48,14 +48,6 @@ clean:: ## Remove build/ and dist/
 
 include $(foreach e,$(ECOSYSTEMS),mk/$(e).mk) mk/common.mk
 
-# Integration tests (*IT.java through failsafe, needs Docker). maven.mk's test runs only the unit tests.
-test::
-	$(MVN) $(MVN_FLAGS) failsafe:integration-test failsafe:verify; s=$$?; find . -path '*/failsafe-reports/TEST-*.xml' -exec cp {} build/reports/ \; 2>/dev/null; exit $$s
-
-# mvn package leaves the jars of earlier versions in target/, and build then finds more than one artifact.
-clean::
-	$(MVN) $(MVN_FLAGS) clean
-
 .PHONY: fixtures
 # Regenerates the committed RRD fixtures; needs Docker with arm64 and amd64 support.
 fixtures:
