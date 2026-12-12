@@ -24,6 +24,7 @@
     <assertj.version>3.27.7</assertj.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <remotewrite.plugin.version>2.2.0</remotewrite.plugin.version>
+    <skipTests>false</skipTests>
   </properties>
 
   <repositories>
@@ -132,11 +133,28 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <version>3.6.1</version>
+        <configuration>
+          <!-- make lint runs verify with -DskipTests; failsafe ignores it, so the ITs would run twice. -->
+          <skipITs>${skipTests}</skipITs>
+        </configuration>
         <executions>
           <execution>
             <goals><goal>integration-test</goal><goal>verify</goal></goals>
           </execution>
         </executions>
+      </plugin>
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>3.12.0</version>
+        <configuration>
+          <java>
+            <removeUnusedImports/>
+            <trimTrailingWhitespace/>
+            <endWithNewline/>
+            <indent><spaces>true</spaces><spacesPerTab>4</spacesPerTab></indent>
+          </java>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
