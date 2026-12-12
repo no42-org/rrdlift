@@ -1,0 +1,16 @@
+name: Enhancement
+description: Something rrdlift should do that it does not
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to migrate or check, and where rrdlift gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What rrdlift should do instead. Optional.

@@ -1,0 +1,38 @@
+name: Bug report
+description: rrdlift did something wrong during a migration
+labels: [bug, triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and what went wrong. Paste the output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: rrdlift version
+      description: Output of `rrdlift --version`.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: OpenNMS and backend
+      description: OpenNMS version, RRDtool or JRobin, and the backend with its version, for example "Horizon 36.0.4, RRDtool, Prometheus 3.0.0".
+    validations:
+      required: true
+  - type: textarea
+    id: explain
+    attributes:
+      label: rrdlift explain output
+      description: For a wrong or missing series, the output of `rrdlift explain` for it.
+      render: text
