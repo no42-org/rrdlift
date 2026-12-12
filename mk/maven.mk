@@ -31,17 +31,23 @@ fmt-check::
 	$(MVN) $(MVN_FLAGS) spotless:check
 
 lint::
-	$(MVN) $(MVN_FLAGS) -DskipTests verify
+	$(MVN) $(MVN_FLAGS) -DskipTests -DskipITs verify
 
+# verify, not test: failsafe integration tests run against the packaged artifact, so a broken jar fails the gate.
 test::
 	@mkdir -p build/reports
-	$(MVN) $(MVN_FLAGS) test; s=$$?; find . -path '*/surefire-reports/TEST-*.xml' -exec cp {} build/reports/ \; 2>/dev/null; exit $$s
+	$(MVN) $(MVN_FLAGS) verify; s=$$?; find . \( -path '*/surefire-reports/TEST-*.xml' -o -path '*/failsafe-reports/TEST-*.xml' \) -exec cp {} build/reports/ \; 2>/dev/null; exit $$s
 
 build::
 	@mkdir -p build
 	$(MVN) $(MVN_FLAGS) -DskipTests package
 	$(maven_one); \
 	cp "$$art" build/
+
+# common.mk's clean removes build/ and dist/ only. A version bump leaves the old jar in target/, and build then
+# finds two artifacts; only mvn clean recovers.
+clean::
+	$(MVN) $(MVN_FLAGS) clean
 
 audit::
 	@$(call require,trivy)
