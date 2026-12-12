@@ -143,10 +143,14 @@ It exits 1 when the resource is not in the plan.
 ## Build
 
 ```
-make build        # target/rrdlift-<version>.jar
-make test
-make integration  # needs Docker
+make setup        # pinned toolchain through mise (https://mise.jdx.dev)
+make build        # build/rrdlift-<version>.jar
+make test         # unit and integration tests; the integration tests need Docker
+make check        # the PR gate: fmt-check, lint, test, build
+make image        # container image rrdlift:<version>
 ```
+
+Run `make help` for every target.
 
 ## License
 

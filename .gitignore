@@ -9,3 +9,5 @@ openspec/
 
 # Design docs and plans stay local
 /docs/
+build/
+dist/

@@ -1,0 +1,15 @@
+# Tools outside any ecosystem, installed by make setup through mise. One tool per line, an exact version.
+# A trailing '# <ecosystem> [<ecosystem>...]' comment marks a line only those ecosystems need; untagged lines are common.
+# The versions here are initial pins: Renovate bumps them in each repository and in this file.
+[tools]
+actionlint = "1.7.12"
+zizmor = "1.33.1"
+gitleaks = "8.30.1"
+semgrep = "1.188.0"
+docker-cli = "29.10.1"
+uv = "0.13.12"
+java = "temurin-25.0.5+8.0.LTS" # maven gradle
+trivy = "0.77.0"
+syft = "1.57.2"
+cosign = "3.1.6"
+hadolint = "2.15.1" # container

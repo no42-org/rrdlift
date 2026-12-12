@@ -1,0 +1,19 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Only the tool pins in mise.toml. Maven, GitHub Actions and the Dockerfile base images stay with Dependabot (.github/dependabot.yml), so the two bots never overlap.",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["mise"],
+  "dependencyDashboard": false,
+  "labels": ["dependencies"],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "build",
+  "semanticCommitScope": "tools",
+  "packageRules": [
+    {
+      "description": "make check runs with the bumped tool on the pull request, then it merges",
+      "matchManagers": ["mise"],
+      "automerge": true,
+      "automergeType": "pr"
+    }
+  ]
+}
