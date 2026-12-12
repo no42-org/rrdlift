@@ -22,11 +22,13 @@ jobs:
   gates:
     uses: ./.github/workflows/gates.yml
     # A reusable workflow sees no secret unless the caller hands them over, and zizmor flags `inherit`,
-    # so the three the gates may use are named; each is empty unless the repository defines it.
+    # so the secrets the gates may use are named; each is empty unless the repository defines it.
     secrets:
       BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
       MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
+      MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
     with:
       commit-range: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || format('{0}..{1}', github.event.before, github.sha) }}
   codeql:
@@ -95,6 +97,8 @@ jobs:
         env:
           # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
       - run: make image image-scan
         env:
           # A read token for git dependencies behind sign-in; make image hands it to the build as a secret.

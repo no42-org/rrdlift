@@ -23,11 +23,13 @@ jobs:
   gates:
     uses: ./.github/workflows/gates.yml
     # A reusable workflow sees no secret unless the caller hands them over, and zizmor flags `inherit`,
-    # so the three the gates may use are named; each is empty unless the repository defines it.
+    # so the secrets the gates may use are named; each is empty unless the repository defines it.
     secrets:
       BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
       MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
+      MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+      MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
     with:
       commit-range: ${{ format('{0}..{1}', github.event.before, github.sha) }}
   preview:
@@ -53,9 +55,14 @@ jobs:
         env:
           # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
       - name: Image name
         run: echo "IMAGE=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
       - run: make release-build
+        env:
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
       - if: hashFiles('Containerfile', 'Dockerfile') != ''
         # image-push builds linux/arm64 on an amd64 runner through QEMU and checks the builder's platforms first.
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0

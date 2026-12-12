@@ -16,6 +16,12 @@ on:
       GIT_TOKEN:
         description: read token for git dependencies hosted on this instance (GIT_TOKEN_HOSTS); empty otherwise
         required: false
+      MAVEN_MIRROR_USER:
+        description: user for the Maven Central mirror (root Makefile); empty builds against Maven Central
+        required: false
+      MAVEN_MIRROR_TOKEN:
+        description: token for the Maven Central mirror; empty builds against Maven Central
+        required: false
     inputs:
       commit-range:
         description: Git range for make commitlint, for example origin/main..HEAD
@@ -81,11 +87,15 @@ jobs:
         env:
           # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
       - run: make check
         env:
           # Empty unless the repository defines it. buf repos set it so remote plugins run against the
           # authenticated BSR quota (960 generations per hour) instead of the 10 per hour per IP.
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
   commitlint:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -164,6 +174,8 @@ jobs:
         env:
           # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
       - run: make audit
       - if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1

@@ -52,3 +52,15 @@ include $(foreach e,$(ECOSYSTEMS),mk/$(e).mk) mk/common.mk
 # Regenerates the committed RRD fixtures; needs Docker with arm64 and amd64 support.
 fixtures:
 	sh src/test/fixtures/generate.sh
+
+# Maven Central goes through a caching mirror when MAVEN_MIRROR_USER and MAVEN_MIRROR_TOKEN are set.
+# Without them (forks, Dependabot) builds use Maven Central directly.
+# -gs keeps the developer's own ~/.m2/settings.xml in effect. The MVNW_* variables route the wrapper download too.
+MAVEN_MIRROR_URL ?= https://mvn.cdn.pkyrd.eu/central
+ifneq ($(and $(MAVEN_MIRROR_USER),$(MAVEN_MIRROR_TOKEN)),)
+MVN_FLAGS += -gs .mvn/mirror-settings.xml
+export MAVEN_MIRROR_URL
+export MVNW_REPOURL := $(MAVEN_MIRROR_URL)
+export MVNW_USERNAME := $(MAVEN_MIRROR_USER)
+export MVNW_PASSWORD := $(MAVEN_MIRROR_TOKEN)
+endif
