@@ -48,7 +48,7 @@ jobs:
           queries: security-and-quality
           # Java needs no compile for CodeQL this way; the default would trace a build that never runs here.
           build-mode: none
-      - uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2  # v4.38.2
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
   scorecard:
     if: github.event_name != 'pull_request' && github.event.repository.private == false
     needs: gates
