@@ -42,3 +42,5 @@ Every source file starts with the header the existing files use:
 Copyright <year> Ronny Trommer <ronny@no42.org>
 SPDX-License-Identifier: AGPL-3.0-or-later
 ```
+
+The build files vendored from the ci-standard (`mk/`, the root `Makefile` and `.github/workflows/`) keep their `Apache-2.0` header.

@@ -17,10 +17,12 @@ gh release download --repo no42-org/rrdlift --pattern 'rrdlift_*.jar'
 java -jar rrdlift_*.jar --help
 ```
 
-Or run the container image and mount the RRD directory read-only:
+Or run the container image.
+Mount the RRD directory read-only and a working directory for the plan, label index and state files:
 
 ```
-docker run --rm -v /opt/opennms/share/rrd:/opt/opennms/share/rrd:ro ghcr.io/no42-org/rrdlift --help
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work \
+  -v /opt/opennms/share/rrd:/opt/opennms/share/rrd:ro ghcr.io/no42-org/rrdlift --help
 ```
 
 Then follow the [workflow](#workflow) below.
