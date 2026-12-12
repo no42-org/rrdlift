@@ -22,5 +22,8 @@ RUN apt-get update \
     && apt-get -y --no-install-recommends upgrade \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /rrdlift.jar /opt/rrdlift/rrdlift.jar
+# rrdlift writes its plan, label index and state files to the working directory by default; / is not writable for 1000.
+RUN install -d -o 1000 -g 1000 /work
+WORKDIR /work
 USER 1000:1000
 ENTRYPOINT ["java", "-jar", "/opt/rrdlift/rrdlift.jar"]
