@@ -60,19 +60,23 @@ jobs:
             echo "NAME=$(make -s print-NAME)"
             echo "IMAGE=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           } >> "$GITHUB_ENV"
-      - run: make release-build image image-scan
-        env:
-          # A read token for git dependencies behind sign-in; make image hands it to the build as a secret.
-          GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
+      - run: make release-build
+      - if: hashFiles('Containerfile', 'Dockerfile') != ''
+        # image-push builds linux/arm64 on an amd64 runner through QEMU and checks the builder's platforms first.
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - if: hashFiles('Containerfile', 'Dockerfile') != ''
         name: Push and sign image
         env:
           GH_TOKEN: ${{ github.token }}
+          # A read token for git dependencies behind sign-in; make image-push hands it to the build as a secret.
+          GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
-          cosign sign --yes "$digest"
+          # Builds PLATFORMS, scans each platform with trivy and pushes one manifest list only when every scan passed.
+          # The signed digest covers every platform. A finding pushes nothing and ends the job here.
+          make image-push IMAGE_TAG="$VERSION"
+          digest=$(cat build/image-digest)
+          cosign sign --yes "$IMAGE@$digest"
       - run: make sbom
       - uses: no42-org/blitsbom@f5be9a1865dc86fbf29f8b66d81fdd370b848831  # v0.9.3
         with:
@@ -97,15 +101,12 @@ jobs:
           find dist -type f -exec gh release upload "$GITHUB_REF_NAME" --clobber {} +
       - if: hashFiles('Containerfile', 'Dockerfile') != ''
         name: Push X.Y and latest tags
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           case "$VERSION" in
             *-*) ;;
             *)
-              docker tag "$IMAGE:$VERSION" "$IMAGE:${VERSION%.*}"
-              docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
-              docker push "$IMAGE:${VERSION%.*}"
-              docker push "$IMAGE:latest"
+              # Copies the signed manifest list; the signature is on the digest, so it covers these tags too.
+              digest=$(cat build/image-digest)
+              docker buildx imagetools create -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" "$IMAGE@$digest"
               ;;
           esac

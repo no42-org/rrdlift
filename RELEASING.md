@@ -9,7 +9,8 @@ Versions follow [SemVer](https://semver.org/), derived from Conventional Commits
 3. Tag the merged bump commit: `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
    Tag only when the preview run of that commit on `main` is green.
 4. The `release` workflow runs the gates, builds the artifacts and an SBOM, signs them, and pushes container images to `ghcr.io/no42-org/rrdlift`.
-   The image runs rrdlift, built from the same commit, on a Temurin JRE: `docker run ghcr.io/no42-org/rrdlift:X.Y.Z --help`.
+   The image is one manifest list for linux/amd64 and linux/arm64.
+   It runs rrdlift, built from the same commit, on a Temurin JRE: `docker run ghcr.io/no42-org/rrdlift:X.Y.Z --help`.
    Stable tags get the image tags `X.Y.Z`, `X.Y` and `latest`.
    It then creates a **draft** GitHub Release with these files attached:
    - `rrdlift_<version>.jar`, the runnable jar (`java -jar`, Java 17 or later)
