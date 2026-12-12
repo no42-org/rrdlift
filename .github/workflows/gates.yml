@@ -78,6 +78,9 @@ jobs:
             ${{ runner.os }}-${{ steps.cache-info.outputs.key }}-
             ${{ runner.os }}-
       - run: make setup
+        env:
+          # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       - run: make check
         env:
           # Empty unless the repository defines it. buf repos set it so remote plugins run against the
@@ -158,6 +161,9 @@ jobs:
             ${{ runner.os }}-${{ steps.cache-info.outputs.key }}-
             ${{ runner.os }}-
       - run: make setup
+        env:
+          # Empty unless the repository defines it. Lifts mise's GitHub lookups past the anonymous rate limit.
+          MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       - run: make audit
       - if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294  # v5.0.0
