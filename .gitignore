@@ -6,6 +6,7 @@ _bmad-output/
 _bmad/
 openspec/
 .claude/settings.local.json
+.superpowers/
 
 # Design docs and plans stay local
 /docs/

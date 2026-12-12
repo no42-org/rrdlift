@@ -1,8 +1,29 @@
 # rrdlift
 
+[![ci](https://github.com/no42-org/rrdlift/actions/workflows/ci.yml/badge.svg)](https://github.com/no42-org/rrdlift/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/no42-org/rrdlift)](https://github.com/no42-org/rrdlift/releases/latest)
+[![license](https://img.shields.io/github/license/no42-org/rrdlift)](LICENSE)
+
 Migrates OpenNMS RRDtool and JRobin history into Prometheus-compatible backends via remote write.
 The history lands in the same series the OpenNMS Prometheus remote-write plugin writes live, so graphs continue across the cutover.
 It reads both file formats natively and needs only a Java 17 runtime; no `rrdtool` binary and no JRobin-to-RRDtool conversion.
+
+## Quick start
+
+Download the jar from the [latest release](https://github.com/no42-org/rrdlift/releases/latest) and run it with Java 17 or later:
+
+```
+gh release download --repo no42-org/rrdlift --pattern 'rrdlift_*.jar'
+java -jar rrdlift_*.jar --help
+```
+
+Or run the container image and mount the RRD directory read-only:
+
+```
+docker run --rm -v /opt/opennms/share/rrd:/opt/opennms/share/rrd:ro ghcr.io/no42-org/rrdlift --help
+```
+
+Then follow the [workflow](#workflow) below.
 
 ## How it works
 
@@ -156,3 +177,6 @@ Run `make help` for every target.
 
 AGPL-3.0-or-later.
 Parts are derived from OpenNMS (`NewtsConverter`) and the OpenNMS Prometheus remote-write plugin (`CortexTSS`).
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the DCO and AI-assisted contributions.
+[RELEASING.md](RELEASING.md) covers releases and signature verification.
