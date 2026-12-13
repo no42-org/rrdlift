@@ -226,7 +226,9 @@ Data cost: none.
    First rerun `rrdlift preflight` and the tenant check from phase 0, steps 3 and 4.
    The probe from phase 0 is older than the one-hour window by now.
    Do not call `delete_tenant` if the rehearsal tenant returns the probe: the tenants share storage, and the call would delete production data.
-   Let retention expire the rehearsal data instead.
+   Stop before phase 2.
+   The rehearsal writes, and any rehearsal backfill, then sit in the production series.
+   Find out when isolation broke and how to remove that data before you cut over.
    ```sh
    curl -X POST -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/compactor/delete_tenant"
    curl -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/compactor/delete_tenant_status"
