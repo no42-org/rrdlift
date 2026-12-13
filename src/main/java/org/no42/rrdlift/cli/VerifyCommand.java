@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.prom.PromClient;
 import org.no42.rrdlift.verify.Verifier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
@@ -74,6 +75,9 @@ public final class VerifyCommand implements Callable<Integer> {
                     m.file(), m.dsName(), m.timeMs(), m.kind(), m.expected(), m.actual()));
             System.out.printf("verify: %d files, %d series, %d samples, %d mismatches%n",
                     r.files(), r.series(), r.samples(), r.mismatches().size());
+            if (r.onlyMissing()) {
+                System.out.println("verify: every mismatch is a missing sample. " + PromClient.READBACK_HINT);
+            }
             return r.mismatches().isEmpty() && c.notDone().isEmpty() ? 0 : 1;
         } catch (Exception e) {
             System.err.println("verify: " + e.getMessage());

@@ -74,6 +74,29 @@ class VerifierTest {
     }
 
     @Test
+    void onlyMissingWhenBackendReturnsNothing() {
+        backend.data().clear();
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(plan, allFiles());
+        assertThat(r.mismatches()).isNotEmpty();
+        assertThat(r.onlyMissing()).isTrue();
+    }
+
+    @Test
+    void notOnlyMissingWhenClean() {
+        assertThat(new Verifier(client, OPENER, 0).verify(plan, allFiles()).onlyMissing()).isFalse();
+    }
+
+    @Test
+    void notOnlyMissingWithValueMismatch() {
+        TreeMap<Long, Double> speed = stored("ifSpeed");
+        Map.Entry<Long, Double> first = speed.firstEntry();
+        speed.put(first.getKey(), first.getValue() + 1);
+        TreeMap<Long, Double> errors = stored("ifInErrors");
+        errors.remove(errors.lastKey());
+        assertThat(new Verifier(client, OPENER, 0).verify(plan, allFiles()).onlyMissing()).isFalse();
+    }
+
+    @Test
     void detectsChangedGaugeAndMissingCounterSample() {
         TreeMap<Long, Double> speed = stored("ifSpeed");
         Map.Entry<Long, Double> first = speed.firstEntry();
