@@ -170,7 +170,7 @@ make setup        # pinned toolchain through mise (https://mise.jdx.dev)
 make build        # build/rrdlift-<version>.jar
 make test         # unit and integration tests; the integration tests need Docker
 make check        # the PR gate: fmt-check, lint, test, build
-make image        # container image rrdlift:<version>
+make image        # container image rrdlift:<version> from the jar make build left
 ```
 
 Run `make help` for every target.

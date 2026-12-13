@@ -45,6 +45,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Maven mirror for CodeQL's dependency resolution
+        # CodeQL runs the wrapper itself, outside make. Without the secrets this adds nothing and Maven uses Central.
+        env:
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
+        run: make -s maven-mirror-env >> "$GITHUB_ENV"
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
         with:
           queries: security-and-quality
@@ -99,7 +105,10 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
           MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
           MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
-      - run: make image image-scan
+      # The image copies the jar make build leaves in target/.
+      - run: make build image image-scan
         env:
+          MAVEN_MIRROR_USER: ${{ secrets.MAVEN_MIRROR_USER }}
+          MAVEN_MIRROR_TOKEN: ${{ secrets.MAVEN_MIRROR_TOKEN }}
           # A read token for git dependencies behind sign-in; make image hands it to the build as a secret.
           GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
