@@ -91,7 +91,7 @@ OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mim
    | `past_grace_period` | `0` (disabled) or longer than the out-of-order window | A shorter value rejects old samples. |
    | `ingestion_rate` and `ingestion_burst_size` | live rate plus the backfill `--rate`, with headroom | The defaults (10000 samples/s, burst 200000) are below a typical backfill. |
    | `max_global_series_per_user` | planned data sources plus 20 % | The default of 150000 is small for a large OpenNMS. Size it from the phase 1 plan. |
-   | `query_ingesters_within` | `0` until phase 3 passes | Mimir returns old samples only after it ships their block to storage, which takes hours. Without this, `preflight` and `verify` report accepted samples as missing. |
+   | `query_ingesters_within` | `0` until phase 3 passes and the backfilled blocks are in storage | Mimir returns old samples only after it ships their block to storage, which takes hours. Without this, `preflight` and `verify` report accepted samples as missing. |
 
 2. Configure the rehearsal tenant with the same values.
    The phase 1 throughput test needs them.
@@ -322,18 +322,28 @@ Rerun `snapshot-labels` and `plan`, then `backfill`, until no `PENDING` entry is
   `verify` ignores not-migrated entries, so it does not catch these.
   `PENDING` entries are not losses to accept: they are data still to be written.
 - The person named in phase 0 has reviewed and accepted `not-migrated.txt`.
+  Nothing listed there is in Mimir.
 
 **When the gate passes**
 
-Set `query_ingesters_within` back to its default (`13h`) for the production tenant.
+Remove the `query_ingesters_within` override for the production tenant, so it falls back to the global value.
 With `0`, every query on the tenant also reads from the ingesters, which costs query performance.
-  Nothing listed there is in Mimir.
+Wait until Mimir has shipped the backfilled blocks to storage, which takes hours, before you remove it.
+Until then the history is visible only through the ingesters, and Grafana would show none of it.
+After you remove it, check a sample of files:
+```sh
+cd "$WORK"
+rrdlift verify --plan plan.json --read-url "$MIMIR/prometheus" --org-id "$TENANT" --sample 5
+```
+If it reports that every mismatch is a missing sample, the blocks are not in storage yet.
+Set the override back to `0`, wait longer, and try again.
+The data is not lost.
 
 **Rollback**
 
 Same as phase 2: back to dual-write mode.
 A failed or partial backfill does not touch live data.
-After a new cutover, rerun the same `backfill` command to resume.
+After a new cutover, set `query_ingesters_within` to `0` again, then rerun the same `backfill` command to resume.
 Data cost: RRD has a gap from T_cut to the rollback.
 Those samples stay in Mimir.
 
