@@ -49,7 +49,7 @@ The backend must accept such out-of-order samples as far back as your oldest RRD
 | Backend | Setting |
 |---|---|
 | Prometheus | `--web.enable-remote-write-receiver`, `storage.tsdb.out_of_order_time_window` longer than the oldest RRD sample, retention longer than that |
-| Mimir, Cortex, Thanos Receive | out-of-order window per tenant; pass `--org-id` for the tenant |
+| Mimir, Cortex, Thanos Receive | out-of-order window per tenant; pass `--org-id` for the tenant. Mimir: also set `query_ingesters_within: 0` for the tenant while `preflight`, `backfill` and `verify` run, or old samples stay unreadable until their block is shipped. |
 | VictoriaMetrics | `-retentionPeriod` covering the oldest sample. `-search.disableCache` during the backfill. VictoriaMetrics stores about 14 significant digits, so run `verify` with `--tolerance 1e-11` against it. Instant queries hide recent samples via `-search.latencyOffset`, but rrdlift reads back with range selectors so it is not affected. |
 
 `rrdlift preflight` checks this before anything is written.

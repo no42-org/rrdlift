@@ -91,6 +91,7 @@ OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mim
    | `past_grace_period` | `0` (disabled) or longer than the out-of-order window | A shorter value rejects old samples. |
    | `ingestion_rate` and `ingestion_burst_size` | live rate plus the backfill `--rate`, with headroom | The defaults (10000 samples/s, burst 200000) are below a typical backfill. |
    | `max_global_series_per_user` | planned data sources plus 20 % | The default of 150000 is small for a large OpenNMS. Size it from the phase 1 plan. |
+   | `query_ingesters_within` | `0` until phase 3 passes | Mimir returns old samples only after it ships their block to storage, which takes hours. Without this, `preflight` and `verify` report accepted samples as missing. |
 
 2. Configure the rehearsal tenant with the same values.
    The phase 1 throughput test needs them.
@@ -321,6 +322,11 @@ Rerun `snapshot-labels` and `plan`, then `backfill`, until no `PENDING` entry is
   `verify` ignores not-migrated entries, so it does not catch these.
   `PENDING` entries are not losses to accept: they are data still to be written.
 - The person named in phase 0 has reviewed and accepted `not-migrated.txt`.
+
+**When the gate passes**
+
+Set `query_ingesters_within` back to its default (`13h`) for the production tenant.
+With `0`, every query on the tenant also reads from the ingesters, which costs query performance.
   Nothing listed there is in Mimir.
 
 **Rollback**
