@@ -58,9 +58,16 @@ fixtures:
 # -gs keeps the developer's own ~/.m2/settings.xml in effect. The MVNW_* variables route the wrapper download too.
 MAVEN_MIRROR_URL ?= https://mvn.cdn.pkyrd.eu/central
 ifneq ($(and $(MAVEN_MIRROR_USER),$(MAVEN_MIRROR_TOKEN)),)
-MVN_FLAGS += -gs .mvn/mirror-settings.xml
+MAVEN_MIRROR_VARS := MAVEN_ARGS MAVEN_MIRROR_URL MVNW_REPOURL MVNW_USERNAME MVNW_PASSWORD
+export MAVEN_ARGS := -gs .mvn/mirror-settings.xml
 export MAVEN_MIRROR_URL
 export MVNW_REPOURL := $(MAVEN_MIRROR_URL)
 export MVNW_USERNAME := $(MAVEN_MIRROR_USER)
 export MVNW_PASSWORD := $(MAVEN_MIRROR_TOKEN)
 endif
+
+.PHONY: maven-mirror-env
+# NAME=value lines for $GITHUB_ENV, so Maven runs that make does not start (CodeQL) use the mirror too.
+# Prints nothing without credentials.
+maven-mirror-env:
+	@$(foreach v,$(MAVEN_MIRROR_VARS),echo '$(v)=$($(v))';)
