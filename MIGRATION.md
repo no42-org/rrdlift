@@ -12,8 +12,9 @@ Read the whole file, including [Risks and how to prepare](#risks-and-how-to-prep
 ### Scope
 
 - OpenNMS Horizon 37.0.0.
-- Prometheus remote-write plugin 2.2.0 or later.
-  It is built against integration API 2.0.0, and Horizon 37.0.0 ships 2.0.1.
+- The Prometheus remote-write plugin 2.2.0 that ships with Horizon 37.0.0.
+  Do not install a different version from a `.kar` file during the migration.
+  Horizon then starts the highest version it finds, and a plugin change can change the labels it writes.
 - Grafana Mimir.
   The setting names below are from Mimir 3.2.
 - Users read graphs in Grafana through a Prometheus data source that queries Mimir.
@@ -25,8 +26,11 @@ Read the whole file, including [Risks and how to prepare](#risks-and-how-to-prep
   Phase 0 sets a year-long out-of-order window and raises limits on it.
   Other writers in the same tenant would get those settings too, and the sizing below would undercount.
 - A second Mimir tenant you can throw away: the rehearsal tenant.
-- A filesystem snapshot (LVM, ZFS, btrfs) for `share/rrd`, or disk space for two full copies of it.
+- A filesystem snapshot for `share/rrd` on ZFS, btrfs or thin LVM, or disk space for two full copies of it.
   The rehearsal needs one copy and the cutover another.
+  The T_cut copy must survive the whole soak of 62 days or more.
+  Do not use a classic (thick) LVM snapshot for it.
+  It becomes invalid once its copy-on-write space fills, and a rollback rewrites every RRD file every few minutes.
 - The rrdlift jar or image on a host that can read those copies and reach Mimir.
 
 ### Why a hard cutover
@@ -57,10 +61,16 @@ The RRD files freeze at that moment, and rrdlift backfills from a copy of them.
 | `REHEARSAL_COPY` | Snapshot or copy of `share/rrd` used in phase 1 |
 | `TCUT_COPY` | Snapshot or copy of `share/rrd` taken at the cutover: the T_cut copy |
 | `OPENNMS_HOME` | OpenNMS install directory, usually `/opt/opennms` |
+| `WORK` | rrdlift working directory of the current phase: `plan.json`, `labels-prometheus.json`, its `.meta.json` and `state/` |
 | T_cut | The time OpenNMS stops for the cutover |
 | dual-write mode | `strategy=rrd` with the plugin writing to Mimir in parallel |
 
 rrdlift writes to `$MIMIR/api/v1/push` and reads from `$MIMIR/prometheus`.
+rrdlift writes its files into the current directory.
+Run it from `$WORK` on persistent storage, and mount `$WORK` as a volume when you use the container image.
+Use a new, empty `$WORK` for each phase.
+A `state/` left over from phase 1 can mark every file of phase 3 as done.
+
 rrdlift never reads the live `share/rrd` in this runbook.
 OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mimir.
 
@@ -87,9 +97,16 @@ OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mim
    ```
    The probe writes one series named `rrdlift_probe` into the tenant.
 4. Back up `$OPENNMS_HOME/etc`.
-5. Freeze the meta-tag settings (`org.opennms.timeseries.tin.metatags.*`) and the collection configuration until phase 3 passes.
-   A change splits series into two label sets, and rrdlift's drift guard stops the backfill when it sees one.
-6. Install the Prometheus remote-write plugin as its README describes, but do not configure it yet.
+5. Make `timeseries.properties` the only place that sets the strategy:
+   ```sh
+   grep -rn 'org.opennms.timeseries.strategy' "$OPENNMS_HOME/etc"
+   ```
+   Remove every match outside `$OPENNMS_HOME/etc/opennms.properties.d/timeseries.properties`.
+   Then make sure that file contains the line `org.opennms.timeseries.strategy=rrd`.
+   Keep every other line in it, such as `org.opennms.rrd.*` settings for JRobin or jrrd2.
+   Phases 2 and 3 change only the strategy line.
+6. Add the meta tags you want on the series (`org.opennms.timeseries.tin.metatags.*`) to the same file.
+   The plugin writes them in the rehearsal and after the cutover.
 7. Add two Grafana data sources of type Prometheus, URL `$MIMIR/prometheus`, one with header `X-Scope-OrgID: $REHEARSAL_TENANT` and one with `X-Scope-OrgID: $TENANT`.
 8. Tell users about:
    - the restart gap in phase 2, usually a few minutes;
@@ -119,6 +136,7 @@ Two weeks cover two weekly traffic cycles, including any weekend batch jobs.
    Leave `org.opennms.timeseries.strategy` at `rrd` and boot the time series API:
    ```sh
    echo 'opennms-timeseries-api' > "$OPENNMS_HOME/etc/featuresBoot.d/timeseries.boot"
+   echo 'opennms-plugins-prometheus-remotewrite' > "$OPENNMS_HOME/etc/featuresBoot.d/prometheus-remotewrite.boot"
    ```
 2. Point the plugin at the rehearsal tenant:
    ```sh
@@ -131,18 +149,23 @@ Two weeks cover two weekly traffic cycles, including any weekend batch jobs.
    The plugin's other settings keep their defaults.
    If you already have this file, change only these three lines.
 3. Restart OpenNMS.
-4. Collect the plugin's `samplesLost` meter, as the plugin README describes under its JMX collection snippet (`org.opennms.plugins.tss.prometheus:name=samplesLost,type=meters`).
+4. Watch the plugin's `samplesLost` meter with a check that does not depend on Mimir.
+   `opennms-cortex:stats` in the Karaf shell prints it, and an external JMX scrape of `org.opennms.plugins.tss.prometheus:name=samplesLost,type=meters` can alert on it.
+   If OpenNMS collects the meter itself, the samples go to Mimir after the cutover, and a Mimir outage hides the alert meant for it.
 5. After one collection cycle of your longest collection interval, take `$REHEARSAL_COPY` as a snapshot or copy of `$OPENNMS_HOME/share/rrd`.
    `snapshot-labels` counts a series as live only if it has samples newer than the newest file in `--rrd-dir`.
    The live directory keeps moving that time forward, so rrdlift would find no live series in it.
-6. Wait one more collection cycle, then plan against the rehearsal tenant:
+6. Wait one more collection cycle, then plan against the rehearsal tenant from a new, empty `$WORK`:
    ```sh
+   cd "$WORK"
    rrdlift preflight --rrd-dir "$REHEARSAL_COPY" --write-url "$MIMIR/api/v1/push" --read-url "$MIMIR/prometheus" --org-id "$REHEARSAL_TENANT"
    rrdlift snapshot-labels --rrd-dir "$REHEARSAL_COPY" --read-url "$MIMIR/prometheus" --org-id "$REHEARSAL_TENANT" --opennms-home "$OPENNMS_HOME"
    rrdlift plan --rrd-dir "$REHEARSAL_COPY" --labels labels-prometheus.json --opennms-home "$OPENNMS_HOME" --opennms-url http://opennms:8980/opennms --opennms-password-file ~/.opennms-pass
    ```
 7. Open `labels-report.html` and `not-migrated.txt`.
-   Fix the causes of `AMBIGUOUS`, `MTYPE_MISMATCH` and `ORPHAN_PARTIAL` entries where you can, and rerun the two commands above.
+   Fix the causes of `AMBIGUOUS`, `MTYPE_MISMATCH` and `ORPHAN_PARTIAL` entries where you can, and rerun the commands above.
+   A fix may change meta tags or the collection configuration.
+   That is fine during the rehearsal, but restart the 14 days after such a change.
    The number of planned data sources is the number of active series after the cutover.
    Check `max_global_series_per_user` on the production tenant against it.
 8. Optional: measure backfill throughput into the rehearsal tenant.
@@ -161,15 +184,30 @@ Two weeks cover two weekly traffic cycles, including any weekend batch jobs.
 - OpenNMS collection takes no longer than before dual write.
 - The Grafana dashboards users need work against the rehearsal tenant data source.
 
+From the gate until phase 3 passes, freeze the meta tags, the collection configuration and the plugin version.
+A change splits series into two label sets, and rrdlift's drift guard stops the backfill when it sees one.
+
 **Rollback**
 
-Remove `$OPENNMS_HOME/etc/featuresBoot.d/timeseries.boot` and restart OpenNMS.
+Stop dual write.
+Removing the boot files alone is not enough: OpenNMS installs boot features but never uninstalls them.
+```sh
+rm "$OPENNMS_HOME/etc/featuresBoot.d/timeseries.boot" "$OPENNMS_HOME/etc/featuresBoot.d/prometheus-remotewrite.boot"
+```
+Then, in the Karaf shell:
+```
+feature:uninstall opennms-plugins-prometheus-remotewrite
+feature:uninstall opennms-timeseries-api
+feature:list -i | grep -E 'timeseries|remotewrite'
+```
+The last command must print nothing.
 RRD stayed the strategy all along.
 Data cost: none.
 
 **When the gate passes**
 
-1. Stop the rehearsal writes: remove `timeseries.boot` and restart OpenNMS.
+1. Stop the rehearsal writes exactly as in the rollback above, including both `feature:uninstall` commands.
+   Otherwise the plugin keeps filling the rehearsal tenant until the cutover.
 2. Delete the rehearsal tenant's data, or let its retention expire:
    ```sh
    curl -X POST -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/compactor/delete_tenant"
@@ -177,7 +215,7 @@ Data cost: none.
    ```
    Check the header twice.
    This call deletes every block of the tenant it names.
-3. Delete `$REHEARSAL_COPY`.
+3. Delete `$REHEARSAL_COPY` and the phase 1 `$WORK`.
 
 ## Phase 2: Cut over
 
@@ -188,11 +226,14 @@ Run this in a maintenance window.
 1. Stop OpenNMS and write down the time as T_cut.
 2. Switch the strategy and point the plugin at the production tenant:
    ```sh
-   echo 'org.opennms.timeseries.strategy=integration' > "$OPENNMS_HOME/etc/opennms.properties.d/timeseries.properties"
+   sed -i 's/^org.opennms.timeseries.strategy=.*/org.opennms.timeseries.strategy=integration/' "$OPENNMS_HOME/etc/opennms.properties.d/timeseries.properties"
+   grep -rn 'org.opennms.timeseries.strategy' "$OPENNMS_HOME/etc"
    echo 'opennms-timeseries-api' > "$OPENNMS_HOME/etc/featuresBoot.d/timeseries.boot"
+   echo 'opennms-plugins-prometheus-remotewrite' > "$OPENNMS_HOME/etc/featuresBoot.d/prometheus-remotewrite.boot"
    sed -i "s/^organizationId=.*/organizationId=$TENANT/" "$OPENNMS_HOME/etc/org.opennms.plugins.tss.prometheus.cfg"
    grep '^organizationId=' "$OPENNMS_HOME/etc/org.opennms.plugins.tss.prometheus.cfg"
    ```
+   The first `grep` must print exactly one line, ending in `=integration`.
    The last line must print the production tenant.
    If the plugin still names the rehearsal tenant, every live sample lands in the wrong tenant.
 3. Start OpenNMS.
@@ -209,7 +250,11 @@ Run this in a maintenance window.
 **Rollback**
 
 Go back to dual-write mode.
-Set `org.opennms.timeseries.strategy=rrd` in `timeseries.properties`, keep `timeseries.boot` and the plugin pointed at the production tenant, and restart OpenNMS.
+Keep both boot files and the plugin pointed at the production tenant, set the strategy back, and restart OpenNMS:
+```sh
+sed -i 's/^org.opennms.timeseries.strategy=.*/org.opennms.timeseries.strategy=rrd/' "$OPENNMS_HOME/etc/opennms.properties.d/timeseries.properties"
+```
+The other lines of `timeseries.properties`, such as JRobin settings, are unchanged, so RRD resumes in the same files.
 Mimir keeps receiving live data, so it stays complete from T_cut onward.
 Data cost: RRD has a gap from T_cut to the rollback.
 Those samples stay in Mimir.
@@ -224,13 +269,15 @@ The T_cut copy stays the only source of history, and phase 3 runs or resumes aga
 
 **Steps**
 
-Follow steps 3 to 8 of the [README workflow](README.md#workflow) against the production tenant.
+Wait one collection cycle of your longest interval after the start in phase 2.
+Then follow steps 3 to 8 of the [README workflow](README.md#workflow) against the production tenant, from a new, empty `$WORK`.
 Two things differ from the README:
 
 - every command that reads RRD files gets `--rrd-dir "$TCUT_COPY"`;
 - every command that talks to Mimir gets `--org-id "$TENANT"`.
 
 ```sh
+cd "$WORK"
 rrdlift preflight --rrd-dir "$TCUT_COPY" --write-url "$MIMIR/api/v1/push" --read-url "$MIMIR/prometheus" --org-id "$TENANT"
 rrdlift snapshot-labels --rrd-dir "$TCUT_COPY" --read-url "$MIMIR/prometheus" --org-id "$TENANT" --opennms-home "$OPENNMS_HOME"
 rrdlift plan --rrd-dir "$TCUT_COPY" --labels labels-prometheus.json --opennms-home "$OPENNMS_HOME" --opennms-url http://opennms:8980/opennms --opennms-password-file ~/.opennms-pass
@@ -242,10 +289,17 @@ Use the `--rate` you measured in phase 1, or 20000 if you skipped the test.
 The backfill shares the tenant's ingestion limit with live data, so leave headroom.
 Rerun `backfill` to resume after an interruption.
 Its exit codes are described in the README.
+Keep `$WORK` with the T_cut copy until phase 4 ends: a re-cutover resumes with the same `plan.json` and `state/`.
+
+If `not-migrated.txt` lists `PENDING` entries, their live series had not appeared when `snapshot-labels` ran.
+Rerun `snapshot-labels` and `plan`, then `backfill`, until no `PENDING` entry is left.
 
 **Gate**
 
 - `rrdlift verify --all` exits 0.
+- `not-migrated.txt` has no `PENDING` entry.
+  `verify` ignores not-migrated entries, so it does not catch these.
+  `PENDING` entries are not losses to accept: they are data still to be written.
 - The person named in phase 0 has reviewed and accepted `not-migrated.txt`.
   Nothing listed there is in Mimir.
 
@@ -271,18 +325,19 @@ The soak period agreed in phase 0 has passed and nobody has asked for a rollback
 
 **Rollback**
 
-Possible until the T_cut copy is archived or deleted, as described in phase 2.
-Deleting the T_cut copy is the point of no return.
+A rollback to RRD needs `share/rrd`, and works as described in phase 2 until `share/rrd` is archived or deleted.
+A new backfill needs the T_cut copy.
+Deleting the T_cut copy is the point of no return for the history.
 Data cost: after that point, history that is missing from Mimir cannot be backfilled again.
 
 ## Risks and how to prepare
 
 | Risk | Likelihood | Impact | How you notice | How to prepare |
 |---|---|---|---|---|
-| Mimir unavailable or throttling after the cutover | Medium | High: once the plugin's retries run out, live samples are dropped. RRD would have kept them. | `samplesLost` rises, distributors return 5xx or 429. | Run Mimir highly available, keep the ingestion limits well above the rehearsal peak, alert on `samplesLost`. |
+| Mimir unavailable or throttling after the cutover | Medium | High: once the plugin's retries run out, live samples are dropped. RRD would have kept them. | `samplesLost` rises, distributors return 5xx or 429. | Run Mimir highly available, keep the ingestion limits well above the rehearsal peak, alert on `samplesLost` with a check that does not depend on Mimir. |
 | Out-of-order window, past grace period or retention too short | Medium | High: the backfill is rejected, or old blocks are deleted after upload. | `rrdlift preflight` exits 1. | Set the phase 0 values and run `preflight` before the window. |
 | Backfill load competes with live ingest | Medium | Medium: live samples get throttled while the backfill runs. | 429 responses, `samplesLost` rises during the backfill. | Use the `--rate` measured in phase 1, keep ingestion limits above live plus backfill rate. |
-| Label drift | Low | High: one series splits into two label sets, and history no longer joins live data. | `rrdlift backfill` exits 1 and reports the drift guard or canary. | Freeze meta tags and collection configuration from phase 0 until phase 3 passes. |
+| Label drift | Low | High: one series splits into two label sets, and history no longer joins live data. | `rrdlift backfill` exits 1 and reports the drift guard or canary. | Freeze meta tags, collection configuration and the plugin version from the phase 1 gate until phase 3 passes. |
 | Coarse history looks sparse in Grafana | High | Low: hourly and daily samples older than 7 days show as dots or gaps at short query steps, because PromQL looks back only 5 minutes. | Panels over long ranges look broken after the backfill. | Set the panel or data source minimum interval to the sample spacing for long ranges. The rehearsal holds only live data, so check this after phase 3. |
 | Restart gap | Certain | Low: gauge samples of the restart minutes are lost. Counters span the gap. | A short gap in every graph at T_cut. | Keep the window short. Have the configuration changes ready before you stop OpenNMS. |
 | Late rollback | Low | Medium: RRD has a gap from T_cut to the rollback. The data stays in Mimir. | The rollback decision itself. | Agree on the rollback criteria before phase 2. |
