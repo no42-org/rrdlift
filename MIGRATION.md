@@ -26,6 +26,10 @@ Read the whole file, including [Risks and how to prepare](#risks-and-how-to-prep
   Phase 0 sets a year-long out-of-order window and raises limits on it.
   Other writers in the same tenant would get those settings too, and the sizing below would undercount.
 - A second Mimir tenant you can throw away: the rehearsal tenant.
+- Mimir runs with multi-tenancy enabled (`multitenancy_enabled: true`, the default).
+  With it disabled, Mimir ignores the tenant header and stores every write in one `anonymous` tenant.
+  The rehearsal and production tenants are then the same, and the phase 1 cleanup would delete production data.
+  Phase 0 checks this.
 - A filesystem snapshot for `share/rrd` on ZFS, btrfs or thin LVM, or disk space for two full copies of it.
   The rehearsal needs one copy and the cutover another.
   The T_cut copy must survive the whole soak of 62 days or more.
@@ -96,8 +100,17 @@ OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mim
    rrdlift preflight --oldest-epoch "$OLDEST" --write-url "$MIMIR/api/v1/push" --read-url "$MIMIR/prometheus" --org-id "$TENANT"
    ```
    The probe writes one series named `rrdlift_probe` into the tenant.
-4. Back up `$OPENNMS_HOME/etc`.
-5. Make `timeseries.properties` the only place that sets the strategy:
+4. Within the hour after step 3, check that the two tenants are separate:
+   ```sh
+   curl -s -H "X-Scope-OrgID: $TENANT" "$MIMIR/prometheus/api/v1/query" --data-urlencode 'query=count(last_over_time(rrdlift_probe[1h]))'
+   curl -s -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/prometheus/api/v1/query" --data-urlencode 'query=count(last_over_time(rrdlift_probe[1h]))'
+   ```
+   The production tenant must return one result, such as `"result":[{"metric":{},"value":[1797198200.471,"1"]}]`.
+   That proves the query works.
+   The rehearsal tenant must return `"result":[]`.
+   If it returns the probe too, the tenants share storage: enable multi-tenancy in Mimir before you go on.
+5. Back up `$OPENNMS_HOME/etc`.
+6. Make `timeseries.properties` the only place that sets the strategy:
    ```sh
    grep -rn 'org.opennms.timeseries.strategy' "$OPENNMS_HOME/etc"
    ```
@@ -105,20 +118,21 @@ OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mim
    Then make sure that file contains the line `org.opennms.timeseries.strategy=rrd`.
    Keep every other line in it, such as `org.opennms.rrd.*` settings for JRobin or jrrd2.
    Phases 2 and 3 change only the strategy line.
-6. Add the meta tags you want on the series (`org.opennms.timeseries.tin.metatags.*`) to the same file.
+7. Add the meta tags you want on the series (`org.opennms.timeseries.tin.metatags.*`) to the same file.
    The plugin writes them in the rehearsal and after the cutover.
-7. Add two Grafana data sources of type Prometheus, URL `$MIMIR/prometheus`, one with header `X-Scope-OrgID: $REHEARSAL_TENANT` and one with `X-Scope-OrgID: $TENANT`.
-8. Tell users about:
+8. Add two Grafana data sources of type Prometheus, URL `$MIMIR/prometheus`, one with header `X-Scope-OrgID: $REHEARSAL_TENANT` and one with `X-Scope-OrgID: $TENANT`.
+9. Tell users about:
    - the restart gap in phase 2, usually a few minutes;
    - the resolution of the migrated history: 5 minutes for the last 7 days, hourly to 62 days, daily to a year with the default RRAs;
    - that the 1-day MIN and MAX archives are not migrated.
-9. Agree on the rollback criteria for phases 2 and 3, the soak period, and who accepts `not-migrated.txt`.
+10. Agree on the rollback criteria for phases 2 and 3, the soak period, and who accepts `not-migrated.txt`.
    See [Before you book the window](#before-you-book-the-window).
 
 **Gate**
 
 - `rrdlift preflight` exits 0.
-- The decisions in step 9 are written down.
+- In step 4, the production tenant returns the probe and the rehearsal tenant returns `"result":[]`.
+- The decisions in step 10 are written down.
 
 **Rollback**
 
@@ -208,7 +222,13 @@ Data cost: none.
 
 1. Stop the rehearsal writes exactly as in the rollback above, including both `feature:uninstall` commands.
    Otherwise the plugin keeps filling the rehearsal tenant until the cutover.
-2. Delete the rehearsal tenant's data, or let its retention expire:
+2. Delete the rehearsal tenant's data, or let its retention expire.
+   First rerun `rrdlift preflight` and the tenant check from phase 0, steps 3 and 4.
+   The probe from phase 0 is older than the one-hour window by now.
+   Do not call `delete_tenant` if the rehearsal tenant returns the probe: the tenants share storage, and the call would delete production data.
+   Stop before phase 2.
+   The rehearsal writes, and any rehearsal backfill, then sit in the production series.
+   Find out when isolation broke and how to remove that data before you cut over.
    ```sh
    curl -X POST -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/compactor/delete_tenant"
    curl -H "X-Scope-OrgID: $REHEARSAL_TENANT" "$MIMIR/compactor/delete_tenant_status"
@@ -339,6 +359,7 @@ Data cost: after that point, history that is missing from Mimir cannot be backfi
 | Backfill load competes with live ingest | Medium | Medium: live samples get throttled while the backfill runs. | 429 responses, `samplesLost` rises during the backfill. | Use the `--rate` measured in phase 1, keep ingestion limits above live plus backfill rate. |
 | Label drift | Low | High: one series splits into two label sets, and history no longer joins live data. | `rrdlift backfill` exits 1 and reports the drift guard or canary. | Freeze meta tags, collection configuration and the plugin version from the phase 1 gate until phase 3 passes. |
 | Coarse history looks sparse in Grafana | High | Low: hourly and daily samples older than 7 days show as dots or gaps at short query steps, because PromQL looks back only 5 minutes. | Panels over long ranges look broken after the backfill. | Set the panel or data source minimum interval to the sample spacing for long ranges. The rehearsal holds only live data, so check this after phase 3. |
+| Tenants share storage | Low | High: the phase 1 cleanup deletes production data. | The rehearsal tenant returns `rrdlift_probe` in the phase 0 check. | Enable multi-tenancy in Mimir. Rerun the check before `delete_tenant`. |
 | Restart gap | Certain | Low: gauge samples of the restart minutes are lost. Counters span the gap. | A short gap in every graph at T_cut. | Keep the window short. Have the configuration changes ready before you stop OpenNMS. |
 | Late rollback | Low | Medium: RRD has a gap from T_cut to the rollback. The data stays in Mimir. | The rollback decision itself. | Agree on the rollback criteria before phase 2. |
 | Losing the T_cut copy | Low | High: after a rollback the live `share/rrd` overlaps Mimir and cannot be backfilled, so missing history is gone. | `ls "$TCUT_COPY"` fails before a rollback or a resumed backfill. | Keep the T_cut copy read-only, at the same path, until phase 4 ends. |
