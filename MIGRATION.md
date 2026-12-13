@@ -274,3 +274,27 @@ The soak period agreed in phase 0 has passed and nobody has asked for a rollback
 Possible until the T_cut copy is archived or deleted, as described in phase 2.
 Deleting the T_cut copy is the point of no return.
 Data cost: after that point, history that is missing from Mimir cannot be backfilled again.
+
+## Risks and how to prepare
+
+| Risk | Likelihood | Impact | How you notice | How to prepare |
+|---|---|---|---|---|
+| Mimir unavailable or throttling after the cutover | Medium | High: once the plugin's retries run out, live samples are dropped. RRD would have kept them. | `samplesLost` rises, distributors return 5xx or 429. | Run Mimir highly available, keep the ingestion limits well above the rehearsal peak, alert on `samplesLost`. |
+| Out-of-order window, past grace period or retention too short | Medium | High: the backfill is rejected, or old blocks are deleted after upload. | `rrdlift preflight` exits 1. | Set the phase 0 values and run `preflight` before the window. |
+| Backfill load competes with live ingest | Medium | Medium: live samples get throttled while the backfill runs. | 429 responses, `samplesLost` rises during the backfill. | Use the `--rate` measured in phase 1, keep ingestion limits above live plus backfill rate. |
+| Label drift | Low | High: one series splits into two label sets, and history no longer joins live data. | `rrdlift backfill` exits 1 and reports the drift guard or canary. | Freeze meta tags and collection configuration from phase 0 until phase 3 passes. |
+| Coarse history looks sparse in Grafana | High | Low: hourly and daily samples older than 7 days show as dots or gaps at short query steps, because PromQL looks back only 5 minutes. | Panels over long ranges look broken after the backfill. | Set the panel or data source minimum interval to the sample spacing for long ranges. The rehearsal holds only live data, so check this after phase 3. |
+| Restart gap | Certain | Low: gauge samples of the restart minutes are lost. Counters span the gap. | A short gap in every graph at T_cut. | Keep the window short. Have the configuration changes ready before you stop OpenNMS. |
+| Late rollback | Low | Medium: RRD has a gap from T_cut to the rollback. The data stays in Mimir. | The rollback decision itself. | Agree on the rollback criteria before phase 2. |
+| Losing the T_cut copy | Low | High: after a rollback the live `share/rrd` overlaps Mimir and cannot be backfilled, so missing history is gone. | `ls "$TCUT_COPY"` fails before a rollback or a resumed backfill. | Keep the T_cut copy read-only, at the same path, until phase 4 ends. |
+| Values that differ from RRD on purpose | Certain | Low | `not-migrated.txt` and the README precision note. | Tell users that the 1-day MIN and MAX archives are not migrated, and that 32-bit counters wrap at 2^32 - 1 as RRDtool stored them. |
+
+### Before you book the window
+
+- [ ] Rollback criteria for phases 2 and 3 are written down, with who decides.
+- [ ] The soak period is agreed: at least 62 days.
+- [ ] One person owns accepting `not-migrated.txt`.
+- [ ] The production tenant is dedicated to OpenNMS, and its limits are set.
+- [ ] Snapshot capability or disk space for the T_cut copy is in place.
+- [ ] The phase 1 gate passed, and the measured `--rate` is noted.
+- [ ] Users know about the restart gap, the history resolution and the missing MIN and MAX.
