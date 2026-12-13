@@ -59,6 +59,8 @@ Use a moderate `--rate`, or prefer VictoriaMetrics or Mimir for very large repos
 
 ## Workflow
 
+For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATION.md](MIGRATION.md).
+
 1. Stop OpenNMS, set `org.opennms.timeseries.strategy=integration`, install and configure the Prometheus remote-write plugin, start OpenNMS.
 2. Wait for at least one collection cycle of your longest collection interval.
 3. Check the backend:
