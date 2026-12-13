@@ -55,6 +55,14 @@ class PreflightTest {
     }
 
     @Test
+    void namesMimirQuerierSettingWhenOldSampleIsAcceptedButNotReadable() {
+        backend.dropOlderThanMs((NOW - 86400) * 1000);
+        Preflight.Result r = Preflight.run(client, OLDEST, NOW, 1, 0);
+        assertThat(r.failures()).anyMatch(f -> f.contains("query_ingesters_within")
+                && f.contains("-search.disableCache") && f.contains("retention"));
+    }
+
+    @Test
     void namesReceiverWhenWritesFail() {
         backend.failNextWrites(1, 404);
         Preflight.Result r = Preflight.run(client, OLDEST, NOW, 1, 0);

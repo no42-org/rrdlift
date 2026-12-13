@@ -27,6 +27,15 @@ public final class PromClient {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /**
+     * What to check when a backend accepted samples but does not return them. preflight and verify both hit this,
+     * and an operator should get the same advice from either.
+     */
+    public static final String READBACK_HINT = "Mimir: set query_ingesters_within to 0 for the tenant in the runtime "
+            + "overrides until verify passes, because old samples stay invisible until their block is shipped. "
+            + "VictoriaMetrics: check -retentionPeriod, which drops older samples silently, and run with "
+            + "-search.disableCache during the backfill.";
+
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final URI writeUrl;
     private final URI readUrl;

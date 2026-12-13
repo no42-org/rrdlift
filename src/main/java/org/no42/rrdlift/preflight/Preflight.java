@@ -62,8 +62,7 @@ public final class Preflight {
         }
         if (oldWritten && !readsBack(client, selector, oldestSec, 2, readAttempts, readDelayMs)) {
             failures.add("a sample from " + Instant.ofEpochSecond(oldestSec) + " was accepted but cannot be read back. "
-                    + "Check retention (VictoriaMetrics drops samples older than -retentionPeriod silently) "
-                    + "and the query cache (VictoriaMetrics: -search.disableCache during the backfill).");
+                    + PromClient.READBACK_HINT);
         }
         try {
             if (client.series(selector, oldestSec, nowSec).isEmpty()) {
