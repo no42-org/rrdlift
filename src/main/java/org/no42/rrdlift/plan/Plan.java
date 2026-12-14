@@ -14,6 +14,10 @@ import java.util.List;
 import java.util.Map;
 import org.no42.rrdlift.labels.SnapshotInfo;
 
+/**
+ * The output of {@link Planner}: one entry per data source or skipped file. {@code rrdDir} and every entry's
+ * {@code file} are absolute, so backfill and verify can open them from any working directory.
+ */
 public record Plan(String rrdDir, long createdAt, long oldestSampleSec, List<PlanEntry> entries,
                    SnapshotInfo snapshot) {
 

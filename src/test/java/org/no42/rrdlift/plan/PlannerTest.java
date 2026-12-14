@@ -129,6 +129,7 @@ class PlannerTest {
     @Test
     void relativeRrdDirYieldsAbsolutePaths(@TempDir Path tmp) throws Exception {
         Path repo = TestRepos.create(tmp);
+        // what an operator types from another directory, "./" included so the test also pins normalization
         Path relative = Path.of(".").resolve(Path.of("").toAbsolutePath().relativize(repo.toAbsolutePath()));
 
         Plan plan = Planner.plan(relative, OPENER, live(), null, false);
