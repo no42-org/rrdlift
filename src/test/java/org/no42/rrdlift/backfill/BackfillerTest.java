@@ -185,6 +185,7 @@ class BackfillerTest {
     void retriedBatchIsChargedAgainstTheRateLimit() throws Exception {
         // At 1e9 samples/s one sample costs 1 ns, and the clock moves only while the limiter waits,
         // so after a final zero-permit acquire the clock reads the number of samples charged.
+        // The first series holds more than 100 samples, so the failed first batch is a full 100.
         AtomicLong clock = new AtomicLong();
         RateLimiter limiter = new RateLimiter(1e9, clock::get, clock::addAndGet);
         backend.failNextWrites(1, 503);
