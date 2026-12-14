@@ -145,6 +145,33 @@ class RepositoryWalkerTest {
     }
 
     @Test
+    void skipsSymlinkToDirectoryInsideTheTree(@TempDir Path tmp) throws Exception {
+        Path alias = TestRepos.create(tmp).resolve("snmp/node-one-alias");
+        Assumptions.assumeTrue(symlink(alias, Path.of("1")), "symlinks not supported");
+
+        WalkResult result = RepositoryWalker.walk(tmp);
+        assertThat(result.items()).extracting(WorkItem::resourceId).containsExactly(
+                "response/10.0.0.1/icmp",
+                "snmp/1/eth0-0011/mib2-interfaces",
+                "snmp/fs/fs1/fid1/node-empty");
+        assertThat(result.skipped()).containsExactly(
+                new WalkResult.Skipped(alias, "symlink to snmp/1, planned there"));
+    }
+
+    @Test
+    void walksSymlinkedRoot(@TempDir Path tmp) throws Exception {
+        Path real = TestRepos.create(tmp.resolve("real"));
+        Path rrd = Files.createDirectories(tmp.resolve("rrd"));
+        Assumptions.assumeTrue(symlink(rrd.resolve("snmp"), real.resolve("snmp")), "symlinks not supported");
+
+        WalkResult result = RepositoryWalker.walk(rrd);
+        assertThat(result.items()).extracting(WorkItem::resourceId).containsExactly(
+                "snmp/1/eth0-0011/mib2-interfaces",
+                "snmp/fs/fs1/fid1/node-empty");
+        assertThat(result.skipped()).isEmpty();
+    }
+
+    @Test
     void reportsSymlinkLoopAsSkipped(@TempDir Path tmp) throws Exception {
         Path node = Files.createDirectories(tmp.resolve("snmp/10"));
         Files.writeString(node.resolve("ds.properties"), "ifInOctets=mib2-interfaces\n");

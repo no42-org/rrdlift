@@ -16,7 +16,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
@@ -33,15 +35,28 @@ public final class RepositoryWalker {
     public static WalkResult walk(Path rrdDir) throws IOException {
         List<WorkItem> items = new ArrayList<>();
         List<WalkResult.Skipped> skipped = new ArrayList<>();
+        Map<String, Path> realRoots = new LinkedHashMap<>();
         for (String root : ROOTS) {
             Path top = rrdDir.resolve(root);
-            if (!Files.isDirectory(top)) {
-                continue;
+            if (Files.isDirectory(top)) {
+                realRoots.put(root, top.toRealPath());
             }
+        }
+        for (String root : realRoots.keySet()) {
+            Path top = rrdDir.resolve(root);
             Files.walkFileTree(top, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
                     new SimpleFileVisitor<>() {
                         @Override
                         public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                            // The walk follows links so nodes linked in from elsewhere are found. A link to a
+                            // directory inside the roots would plan the same files under a second resourceId,
+                            // so only the real path, the one OpenNMS writes to, is planned.
+                            String target = dir.equals(top) || !Files.isSymbolicLink(dir)
+                                    ? null : pathInRoots(dir.toRealPath(), realRoots);
+                            if (target != null) {
+                                skipped.add(new WalkResult.Skipped(dir, "symlink to " + target + ", planned there"));
+                                return FileVisitResult.SKIP_SUBTREE;
+                            }
                             walkDirectory(rrdDir, dir, items, skipped);
                             return FileVisitResult.CONTINUE;
                         }
@@ -144,6 +159,16 @@ public final class RepositoryWalker {
         List<String> parts = new ArrayList<>();
         rrdDir.relativize(dir).forEach(p -> parts.add(p.toString()));
         return String.join("/", parts);
+    }
+
+    /** Returns {@code realPath} as a path below the rrd directory, or null when no walked root contains it. */
+    private static String pathInRoots(Path realPath, Map<String, Path> realRoots) {
+        for (Map.Entry<String, Path> root : realRoots.entrySet()) {
+            if (realPath.startsWith(root.getValue())) {
+                return root.getKey() + "/" + relative(root.getValue(), realPath);
+            }
+        }
+        return null;
     }
 
     private static Properties load(Path file, List<WorkItem> items, List<WalkResult.Skipped> skipped) {
