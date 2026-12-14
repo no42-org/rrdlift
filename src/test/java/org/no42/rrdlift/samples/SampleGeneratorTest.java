@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -20,6 +22,7 @@ import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.DumpXmlParser;
 import org.no42.rrdlift.rrd.Fixtures;
+import org.no42.rrdlift.rrd.NativeRrdtoolReader;
 import org.no42.rrdlift.rrd.RrdFile;
 
 class SampleGeneratorTest {
@@ -204,5 +207,30 @@ class SampleGeneratorTest {
             assertThat(java.util.Arrays.stream(recent.timesMs())).allMatch(t -> t > cut);
             assertThat(java.util.Arrays.stream(older.timesMs())).allMatch(t -> t <= cut);
         }
+    }
+
+    // Output of the generator before its sample maps were replaced by arrays, for every fixture and pass.
+    @Test
+    void outputMatchesTheReferenceForEveryFixtureAndPass() throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        long samples = 0;
+        for (String arch : Fixtures.ARCHES) {
+            for (String name : Fixtures.FILES) {
+                for (Pass pass : Pass.values()) {
+                    RrdFile rrd = NativeRrdtoolReader.read(Fixtures.path(arch, name + ".rrd"));
+                    for (Series s : SampleGenerator.generate(rrd, pass)) {
+                        md.update((arch + name + pass + s.dsName() + s.counter()).getBytes());
+                        for (int i = 0; i < s.timesMs().length; i++) {
+                            md.update(Long.toString(s.timesMs()[i]).getBytes());
+                            md.update(Long.toString(Double.doubleToLongBits(s.values()[i])).getBytes());
+                            samples++;
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(samples).isEqualTo(135800);
+        assertThat(HexFormat.of().formatHex(md.digest()))
+                .isEqualTo("88e71e37725278a24f1c5e8ff45786e713e309f137990ae868c45123e98c7147");
     }
 }

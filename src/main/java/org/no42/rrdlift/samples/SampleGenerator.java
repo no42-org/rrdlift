@@ -6,12 +6,11 @@
 package org.no42.rrdlift.samples;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.RrdFile;
@@ -49,7 +48,7 @@ public final class SampleGenerator {
             if (!supported(ds)) {
                 continue;
             }
-            Map<Long, Double> points = ds.isCounter()
+            Points points = ds.isCounter()
                     ? counter(rrd, ds, i, intervals)
                     : gauge(i, intervals);
             out.add(toSeries(ds, points, pass, rrd.lastUpdate()));
@@ -104,19 +103,19 @@ public final class SampleGenerator {
         return out;
     }
 
-    private static Map<Long, Double> gauge(int ds, List<Interval> intervals) {
-        Map<Long, Double> points = new TreeMap<>();
+    private static Points gauge(int ds, List<Interval> intervals) {
+        Points points = new Points(intervals.size());
         for (Interval iv : intervals) {
             double v = iv.values()[ds];
             if (!iv.partial() && !Double.isNaN(v)) {
-                points.put(iv.end(), v);
+                points.add(iv.end(), v);
             }
         }
         return points;
     }
 
-    private static Map<Long, Double> counter(RrdFile rrd, DataSource d, int ds, List<Interval> intervals) {
-        Map<Long, Double> points = new TreeMap<>();
+    private static Points counter(RrdFile rrd, DataSource d, int ds, List<Interval> intervals) {
+        Points points = new Points(2 * intervals.size() + 1);
         if (intervals.isEmpty()) {
             return points;
         }
@@ -124,31 +123,63 @@ public final class SampleGenerator {
         if (Double.isNaN(d.lastValue())) {
             c = 0;
         } else {
-            points.put(rrd.lastUpdate(), d.lastValue());
+            points.add(rrd.lastUpdate(), d.lastValue());
             c = d.lastValue() - (Double.isNaN(d.pdpValue()) ? 0 : d.pdpValue());
         }
         for (Interval iv : intervals) {
             double rate = iv.values()[ds];
             if (!Double.isNaN(rate)) {
-                points.put(iv.end(), c);
+                points.add(iv.end(), c);
                 c -= rate * iv.span();
-                points.put(iv.end() - iv.span(), c);
+                points.add(iv.end() - iv.span(), c);
             }
         }
         return points;
     }
 
-    private static Series toSeries(DataSource ds, Map<Long, Double> points, Pass pass, long lastUpdate) {
-        long[] times = new long[points.size()];
-        double[] values = new double[points.size()];
+    private static Series toSeries(DataSource ds, Points points, Pass pass, long lastUpdate) {
+        long[] times = new long[points.size];
+        double[] values = new double[points.size];
         int n = 0;
-        for (Map.Entry<Long, Double> e : points.entrySet()) {
-            if (pass.includes(e.getKey(), lastUpdate)) {
-                times[n] = e.getKey() * 1000;
-                values[n] = e.getValue();
+        for (int i = points.size - 1; i >= 0; i--) {
+            if (pass.includes(points.timesSec[i], lastUpdate)) {
+                times[n] = points.timesSec[i] * 1000;
+                values[n] = points.values[i];
                 n++;
             }
         }
-        return new Series(ds.name(), ds.isCounter(), java.util.Arrays.copyOf(times, n), java.util.Arrays.copyOf(values, n));
+        return new Series(ds.name(), ds.isCounter(), Arrays.copyOf(times, n), Arrays.copyOf(values, n));
+    }
+
+    /**
+     * Samples in the order the generator produces them: newest first, because the stitched intervals are newest
+     * first and do not overlap. A repeated time keeps the last value written, as a sorted map would.
+     */
+    private static final class Points {
+        long[] timesSec;
+        double[] values;
+        int size;
+
+        Points(int capacity) {
+            timesSec = new long[capacity];
+            values = new double[capacity];
+        }
+
+        void add(long timeSec, double value) {
+            if (size > 0 && timeSec >= timesSec[size - 1]) {
+                if (timeSec > timesSec[size - 1]) {
+                    throw new IllegalStateException("sample at " + timeSec + " after " + timesSec[size - 1]);
+                }
+                values[size - 1] = value;
+                return;
+            }
+            if (size == timesSec.length) {
+                timesSec = Arrays.copyOf(timesSec, Math.max(1, size * 2));
+                values = Arrays.copyOf(values, timesSec.length);
+            }
+            timesSec[size] = timeSec;
+            values[size] = value;
+            size++;
+        }
     }
 }
