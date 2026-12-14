@@ -88,4 +88,27 @@ class CompletenessTest {
             assertThat(passed.out()).contains("verify: 3 files planned, 3 done in both passes, 0 not done");
         }
     }
+
+    @Test
+    void verifyPrintsReadbackHintWhenNothingIsReadable(@TempDir Path tmp) throws Exception {
+        Path repo = TestRepos.create(tmp.resolve("rrd"));
+        Path labels = tmp.resolve("labels.json");
+        new LabelIndex().save(labels);
+        Path plan = tmp.resolve("plan.json");
+        assertThat(run("plan", "--no-pending", "--rrd-dir", repo.toString(), "--labels", labels.toString(), "--out", plan.toString(),
+                "--orphans", tmp.resolve("orphans.txt").toString(),
+                "--not-migrated", tmp.resolve("not-migrated.txt").toString()).exit()).isZero();
+        try (FakeBackend backend = FakeBackend.start()) {
+            assertThat(run("backfill", "--plan", plan.toString(), "--write-url", backend.writeUrl().toString(),
+                    "--state-dir", tmp.toString(), "--rate", "0", "--read-url", backend.readUrl().toString()).exit()).isZero();
+            String[] verify = {"verify", "--plan", plan.toString(), "--read-url", backend.readUrl().toString(),
+                    "--state-dir", tmp.toString(), "--all"};
+            assertThat(run(verify).out()).doesNotContain("query_ingesters_within");
+
+            backend.data().clear();
+            Run unreadable = run(verify);
+            assertThat(unreadable.exit()).isEqualTo(1);
+            assertThat(unreadable.out()).contains("every mismatch is a missing sample", "query_ingesters_within");
+        }
+    }
 }

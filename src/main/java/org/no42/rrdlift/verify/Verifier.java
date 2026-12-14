@@ -34,7 +34,15 @@ public final class Verifier {
 
     public record Mismatch(String file, String dsName, long timeMs, String kind, double expected, double actual) {}
 
-    public record Report(int files, int series, long samples, List<Mismatch> mismatches) {}
+    public record Report(int files, int series, long samples, List<Mismatch> mismatches) {
+        /**
+         * True when there are mismatches and every one is a sample the backend did not return. Wrong values point at
+         * the data; only missing samples point at a backend that accepted writes it cannot serve yet.
+         */
+        public boolean onlyMissing() {
+            return !mismatches.isEmpty() && mismatches.stream().allMatch(m -> m.kind().equals("missing"));
+        }
+    }
 
     /**
      * Checkpoint state against the plan. {@code notDone} lists the writable files that are not DONE in both passes,
