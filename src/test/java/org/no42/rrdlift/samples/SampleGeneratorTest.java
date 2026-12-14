@@ -9,9 +9,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.DoubleStream;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
@@ -20,6 +23,7 @@ import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.DumpXmlParser;
 import org.no42.rrdlift.rrd.Fixtures;
+import org.no42.rrdlift.rrd.NativeRrdtoolReader;
 import org.no42.rrdlift.rrd.RrdFile;
 
 class SampleGeneratorTest {
@@ -203,6 +207,27 @@ class SampleGeneratorTest {
             assertThat(recent.size() + older.size()).isEqualTo(all.size());
             assertThat(java.util.Arrays.stream(recent.timesMs())).allMatch(t -> t > cut);
             assertThat(java.util.Arrays.stream(older.timesMs())).allMatch(t -> t <= cut);
+        }
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.no42.rrdlift.rrd.Fixtures#ARCHES")
+    void timesStrictlyIncreaseAndThePassesSplitAll(String arch) throws Exception {
+        for (String name : Fixtures.FILES) {
+            RrdFile rrd = NativeRrdtoolReader.read(Fixtures.path(arch, name + ".rrd"));
+            List<Series> all = SampleGenerator.generate(rrd, Pass.ALL);
+            List<Series> recent = SampleGenerator.generate(rrd, Pass.RECENT);
+            List<Series> older = SampleGenerator.generate(rrd, Pass.OLDER);
+            for (int i = 0; i < all.size(); i++) {
+                long[] times = all.get(i).timesMs();
+                for (int j = 1; j < times.length; j++) {
+                    assertThat(times[j]).as("%s %s sample %d", name, all.get(i).dsName(), j).isGreaterThan(times[j - 1]);
+                }
+                assertThat(LongStream.concat(Arrays.stream(older.get(i).timesMs()), Arrays.stream(recent.get(i).timesMs())).toArray())
+                        .containsExactly(times);
+                assertThat(DoubleStream.concat(Arrays.stream(older.get(i).values()), Arrays.stream(recent.get(i).values())).toArray())
+                        .containsExactly(all.get(i).values());
+            }
         }
     }
 }
