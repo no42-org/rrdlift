@@ -83,8 +83,17 @@ class SampleGeneratorTest {
         assertThat(SampleGenerator.oldestRowTime(rrd)).isEqualTo(L - 7200);
     }
 
+    @Test
+    void finestResolutionUsesLongerAverageArchive() {
+        RrdFile rrd = gaugeFile(
+                new Archive("AVERAGE", 1, 0.5, column(new double[] {1.1, 1.2, 1.3, 1.4})),
+                new Archive("MAX", 1, 0.5, column(new double[] {1.3, 1.4})));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
+                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"MIN", "MAX", "LAST"})
+    @ValueSource(strings = {"MIN", "MAX", "LAST", "FIRST", "TOTAL"})
     void finestResolutionUsesLongerMeasuredArchive(String cf) {
         RrdFile rrd = gaugeFile(
                 new Archive("AVERAGE", 1, 0.5, column(new double[] {1.3, 1.4})),

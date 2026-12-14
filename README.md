@@ -34,7 +34,7 @@ From then on OpenNMS writes new data to the backend and `share/rrd` no longer ch
 rrdlift then copies the history out of `share/rrd` in the background.
 
 Counters are written as synthetic raw counters anchored on the last reading, so `rate()` over the backfilled range returns the rates RRD stored.
-The finest resolution comes from the longest one-step AVERAGE, MIN, MAX or LAST archive, never from a Holt-Winters archive such as HWPREDICT.
+The finest resolution comes from the longest one-step AVERAGE, MIN, MAX, LAST, FIRST or TOTAL archive, never from a Holt-Winters archive such as HWPREDICT.
 Only AVERAGE archives are used beyond the finest resolution; the 1-day MIN and MAX archives are not migrated.
 
 ### Precision note
