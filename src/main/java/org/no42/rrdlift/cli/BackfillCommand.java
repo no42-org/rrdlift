@@ -96,7 +96,7 @@ public final class BackfillCommand implements Callable<Integer> {
             Plan p = Plan.load(plan);
             DriftGuard.checkConfig(p.snapshot(), opennmsHome == null ? null : MetaTagConfig.load(opennmsHome),
                     skipConfigCheck);
-            DriftGuard guard = new DriftGuard(p, client, canary, 1);
+            DriftGuard guard = new DriftGuard(PlanFile.of(p), client, canary, 1);
             backfiller.setPassGuard(pass -> guard.checkLive(System.currentTimeMillis() / 1000));
             Backfiller.Outcome o = backfiller.run(p, retryFailed);
             if (o.paused()) {
