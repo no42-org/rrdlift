@@ -42,8 +42,9 @@ public final class Planner {
     public static Plan plan(Path rrdDir, RrdOpener opener, LabelIndex live, LabelIndex opennms, PlanOptions options)
             throws IOException {
         LabelResolver resolver = new LabelResolver(options.config(), live, options.rest());
-        // backfill and verify open the plan's paths from whatever directory they run in
-        Path root = rrdDir.toAbsolutePath().normalize();
+        // backfill and verify open the plan's paths from whatever directory they run in. No normalize(): it would
+        // collapse "link/.." by name, while the OS resolves it against the link's target.
+        Path root = rrdDir.toAbsolutePath();
         WalkResult walk = RepositoryWalker.walk(root);
         List<PlanEntry> entries = new ArrayList<>();
         List<Orphan> orphans = new ArrayList<>();

@@ -129,15 +129,29 @@ class PlannerTest {
     @Test
     void relativeRrdDirYieldsAbsolutePaths(@TempDir Path tmp) throws Exception {
         Path repo = TestRepos.create(tmp);
-        // what an operator types from another directory, "./" included so the test also pins normalization
+        // what an operator types from another directory
         Path relative = Path.of(".").resolve(Path.of("").toAbsolutePath().relativize(repo.toAbsolutePath()));
 
         Plan plan = Planner.plan(relative, OPENER, live(), null, false);
 
-        Path root = repo.toAbsolutePath().normalize();
-        assertThat(Path.of(plan.rrdDir())).isEqualTo(root);
+        assertThat(Path.of(plan.rrdDir())).isAbsolute();
+        assertThat(Files.isSameFile(Path.of(plan.rrdDir()), repo)).isTrue();
         assertThat(plan.entries()).isNotEmpty()
-                .allSatisfy(e -> assertThat(Path.of(e.file())).isAbsolute().startsWith(root));
+                .allSatisfy(e -> assertThat(Path.of(e.file())).isAbsolute().exists());
+    }
+
+    @Test
+    void dotDotAfterSymlinkFollowsTheLink(@TempDir Path tmp) throws Exception {
+        // The OS resolves "link/.." against the link's target, so this names a/repo, not tmp/repo.
+        Path repo = TestRepos.create(tmp.resolve("a/repo"));
+        Files.createDirectories(tmp.resolve("a/b"));
+        Path link = Files.createSymbolicLink(tmp.resolve("link"), tmp.resolve("a/b"));
+
+        Plan plan = Planner.plan(link.resolve("../repo"), OPENER, live(), null, false);
+
+        assertThat(plan.entries()).isNotEmpty()
+                .allSatisfy(e -> assertThat(Path.of(e.file())).isAbsolute().exists());
+        assertThat(Files.isSameFile(Path.of(plan.rrdDir()), repo)).isTrue();
     }
 
     @Test
