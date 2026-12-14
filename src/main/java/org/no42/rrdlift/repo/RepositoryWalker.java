@@ -51,11 +51,12 @@ public final class RepositoryWalker {
                             // The walk follows links so nodes linked in from elsewhere are found. A link to a
                             // directory inside the roots would plan the same files under a second resourceId,
                             // so only the real path, the one OpenNMS writes to, is planned.
-                            String target = dir.equals(top) || !Files.isSymbolicLink(dir)
-                                    ? null : pathInRoots(dir.toRealPath(), realRoots);
-                            if (target != null) {
-                                skipped.add(new WalkResult.Skipped(dir, "symlink to " + target + ", planned there"));
-                                return FileVisitResult.SKIP_SUBTREE;
+                            if (!dir.equals(top) && Files.isSymbolicLink(dir)) {
+                                String target = pathInRoots(dir.toRealPath(), realRoots);
+                                if (target != null) {
+                                    skipped.add(new WalkResult.Skipped(dir, "symlink to " + target + ", planned there"));
+                                    return FileVisitResult.SKIP_SUBTREE;
+                                }
                             }
                             walkDirectory(rrdDir, dir, items, skipped);
                             return FileVisitResult.CONTINUE;
