@@ -113,6 +113,17 @@ class BackfillerTest {
     }
 
     @Test
+    void rejectedCredentialsPauseAtOnceInsteadOfFailingEveryFile() throws Exception {
+        backend.requireAuthorization("Bearer t0k");
+        Backfiller.Outcome outcome = backfiller(2000, 3).run(plan, false);
+        assertThat(outcome.paused()).isTrue();
+        assertThat(outcome.pauseReason()).contains("401").contains("credentials");
+        assertThat(outcome.failed()).isZero();
+        assertThat(backend.writeCount()).isEqualTo(1);
+        assertThat(new Checkpoint(tmp).load("RECENT")).isEmpty();
+    }
+
+    @Test
     void permanentErrorFailsTheFileAndRetryFailedRecovers() throws Exception {
         long lastUpdate = NativeRrdtoolReader.read(Fixtures.path("aarch64", "grp.rrd")).lastUpdate();
         backend.rejectOlderThanMs((lastUpdate - 30 * 86400L) * 1000);

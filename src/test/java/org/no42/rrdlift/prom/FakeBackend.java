@@ -108,12 +108,12 @@ public final class FakeBackend implements AutoCloseable {
     }
 
     private void write(HttpExchange ex) throws IOException {
-        if (rejectUnauthorized(ex)) {
-            return;
-        }
         requests.add("POST " + ex.getRequestURI() + " X-Scope-OrgID=" + ex.getRequestHeaders().getFirst("X-Scope-OrgID"));
         byte[] body = Snappy.uncompress(ex.getRequestBody().readAllBytes());
         writes.incrementAndGet();
+        if (rejectUnauthorized(ex)) {
+            return;
+        }
         synchronized (this) {
             if (failWrites > 0) {
                 failWrites--;

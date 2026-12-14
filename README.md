@@ -161,7 +161,7 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    Remote write cannot delete, so the series under the old labels remain in the backend.
    Checkpoint lines written by rrdlift 0.1 carry no label hash, so backfill never rewrites those files.
    Delete `state/` to force a rewrite.
-   Exit code 2 means paused because the backend was unavailable.
+   Exit code 2 means paused because the backend was unavailable or rejected the credentials (HTTP 401 or 403).
    Every command exits 64 on invalid options.
 7. Verify:
    ```
