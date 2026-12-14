@@ -14,6 +14,7 @@ import org.no42.rrdlift.backfill.DriftGuard;
 import org.no42.rrdlift.backfill.RateLimiter;
 import org.no42.rrdlift.opennms.MetaTagConfig;
 import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.prom.PromClient;
 import org.no42.rrdlift.samples.Pass;
 import org.no42.rrdlift.verify.Verifier;
 import picocli.CommandLine.Command;
@@ -94,12 +95,13 @@ public final class BackfillCommand implements Callable<Integer> {
                 return USAGE;
             }
             Checkpoint checkpoint = new Checkpoint(stateDir);
-            Backfiller backfiller = new Backfiller(connection.client(), readerOptions.opener(), checkpoint,
+            PromClient client = connection.client();
+            Backfiller backfiller = new Backfiller(client, readerOptions.opener(), checkpoint,
                     new RateLimiter(rate), threads, batchSamples, maxRetries, TimeUnit.NANOSECONDS::sleep, System.out);
             Plan p = Plan.load(plan);
             DriftGuard.checkConfig(p.snapshot(), opennmsHome == null ? null : MetaTagConfig.load(opennmsHome),
                     skipConfigCheck);
-            DriftGuard guard = new DriftGuard(p, connection.client(), canary, 1);
+            DriftGuard guard = new DriftGuard(p, client, canary, 1);
             backfiller.setPassGuard(pass -> guard.checkLive(System.currentTimeMillis() / 1000));
             Backfiller.Outcome o = backfiller.run(p, retryFailed);
             if (o.paused()) {
