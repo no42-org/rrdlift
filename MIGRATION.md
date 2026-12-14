@@ -214,7 +214,8 @@ A change splits series into two label sets, and rrdlift's drift guard stops the 
 **Rollback**
 
 Stop dual write.
-Removing the boot files alone is not enough: OpenNMS installs boot features but never uninstalls them.
+Removing the boot files alone is not enough.
+OpenNMS installs boot features but never uninstalls them, so the plugin keeps writing after a restart.
 ```sh
 rm "$OPENNMS_HOME/etc/featuresBoot.d/timeseries.boot" "$OPENNMS_HOME/etc/featuresBoot.d/prometheus-remotewrite.boot"
 ```
@@ -222,9 +223,14 @@ Then, in the Karaf shell:
 ```
 feature:uninstall opennms-plugins-prometheus-remotewrite
 feature:uninstall opennms-timeseries-api
-feature:list -i | grep -E 'timeseries|remotewrite'
+feature:list -i | grep '(timeseries|remotewrite)'
+feature:list | grep '(timeseries|remotewrite)'
 ```
-The last command must print nothing.
+`feature:uninstall` may print an error or close the session, so trust only the last two commands.
+The first of the two must print nothing.
+The second must list `opennms-timeseries-api` and `opennms-plugins-prometheus-remotewrite` as `Uninstalled`, which shows the pattern matches.
+Karaf's `grep` has no `-E` option, so keep the parentheses.
+The writes stop as soon as the uninstall finishes and stay stopped after a restart.
 RRD stayed the strategy all along.
 Data cost: none.
 
