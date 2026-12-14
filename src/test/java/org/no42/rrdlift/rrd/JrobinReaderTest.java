@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import org.jrobin.core.RrdDb;
 import org.jrobin.core.RrdDef;
 import org.jrobin.core.Sample;
@@ -67,7 +68,20 @@ class JrobinReaderTest {
         assertThat(rrd.archives().get(1).cf()).isEqualTo("MAX");
     }
 
-    /** JRobin 1.6 writes big-endian; dsCount and arcCount sit at 48 and 52, after the signature and step. */
+    static final String DO_NOT_FIT = "header counts do not fit the file size";
+
+    /** Archive {@code a} of a {@link #create} file: two data sources, 10 rows then 5 rows. */
+    static int archiveAt(int a) {
+        int first = JrobinReader.HEADER_BYTES + 2 * JrobinReader.DS_BYTES;
+        return a == 0 ? first : first + JrobinReader.ARCHIVE_BYTES + 2 * (JrobinReader.ARCHIVE_DS_BYTES + 10 * 8);
+    }
+
+    /** The row count is the last int of an archive definition. */
+    static int rowsAt(int a) {
+        return archiveAt(a) + JrobinReader.ARCHIVE_BYTES - Integer.BYTES;
+    }
+
+    /** Copy of {@code file} with a big-endian int written at {@code offset}, as JRobin 1.6 stores numbers. */
     static Path patchInt(Path file, int offset, int value) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
         ByteBuffer.wrap(bytes).putInt(offset, value);
@@ -77,43 +91,105 @@ class JrobinReaderTest {
     }
 
     @Test
+    void layoutSizesAddUpToARealFile(@TempDir Path tmp) throws Exception {
+        long archives = 2L * JrobinReader.ARCHIVE_BYTES + 2 * 2 * JrobinReader.ARCHIVE_DS_BYTES + (10 + 5) * 2 * 8;
+        assertThat(Files.size(create(tmp)))
+                .isEqualTo(JrobinReader.HEADER_BYTES + 2 * JrobinReader.DS_BYTES + archives);
+    }
+
+    @Test
+    void rejectsFileOneByteShort(@TempDir Path tmp) throws Exception {
+        byte[] bytes = Files.readAllBytes(create(tmp));
+        Path cut = tmp.resolve("cut.jrb");
+        Files.write(cut, Arrays.copyOf(bytes, bytes.length - 1));
+        assertThatThrownBy(() -> JrobinReader.read(cut))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining(DO_NOT_FIT);
+    }
+
+    @Test
     void rejectsHugeRowCountWithoutAllocating(@TempDir Path tmp) throws Exception {
         Path valid = create(tmp);
-        // JRobin places each archive after the previous one's rows, so a bigger row count in an earlier
-        // archive pushes the next past the end of the file and JRobin fails on its own. Only the last
-        // archive's row count reaches the reader unchecked.
-        int lastRows = 64 + 2 * 128 + (56 + 2 * (20 + 10 * 8)) + 52;
         for (int rows : new int[] {1_000_000, Integer.MAX_VALUE, -1}) {
-            Path file = patchInt(valid, lastRows, rows);
+            Path file = patchInt(valid, rowsAt(1), rows);
             assertThatThrownBy(() -> JrobinReader.read(file)).as("row count %d", rows)
                     .isInstanceOf(IOException.class)
-                    .hasMessageContaining("header counts do not fit the file size");
+                    .hasMessageContaining(DO_NOT_FIT);
         }
     }
 
     @Test
-    void rejectsZeroOrHugeOrNegativeCounts(@TempDir Path tmp) throws Exception {
+    void rejectsHugeRowCountInAnEarlierArchive(@TempDir Path tmp) throws Exception {
+        // JRobin places each archive after the previous one's rows, so a bigger row count here pushes the
+        // last archive past the end of the file. JRobin then fails on its own before the reader checks rows.
         Path valid = create(tmp);
-        int dsCount = 48;
-        int arcCount = 52; // zero archives allocates nothing, so it stays allowed
+        for (int rows : new int[] {1_000_000, Integer.MAX_VALUE, -1}) {
+            Path file = patchInt(valid, rowsAt(0), rows);
+            assertThatThrownBy(() -> JrobinReader.read(file)).as("row count %d", rows)
+                    .isInstanceOf(IOException.class);
+        }
+    }
+
+    @Test
+    void rejectsHugeOrNegativeCounts(@TempDir Path tmp) throws Exception {
+        Path valid = create(tmp);
+        int dsCountAt = JrobinReader.DS_COUNT_AT;
+        int arcCountAt = JrobinReader.ARC_COUNT_AT;
         int[][] cases = {
-            {dsCount, 0}, {dsCount, Integer.MAX_VALUE}, {dsCount, -1},
-            {arcCount, Integer.MAX_VALUE}, {arcCount, -1},
+            {dsCountAt, Integer.MAX_VALUE}, {dsCountAt, -1},
+            {arcCountAt, Integer.MAX_VALUE}, {arcCountAt, -1},
         };
         for (int[] c : cases) {
             Path file = patchInt(valid, c[0], c[1]);
             assertThatThrownBy(() -> JrobinReader.read(file)).as("count %d at %d", c[1], c[0])
                     .isInstanceOf(IOException.class)
-                    .hasMessageContaining("header counts do not fit the file size");
+                    .hasMessageContaining(DO_NOT_FIT);
         }
     }
 
     @Test
-    void rejectsFileShorterThanHeader(@TempDir Path tmp) throws Exception {
-        Path file = tmp.resolve("short.jrb");
-        Files.write(file, new byte[10]);
+    void rejectsCountsWhoseSizeOverflowsALong(@TempDir Path tmp) throws Exception {
+        // The definitions would take more than Long.MAX_VALUE bytes; unchecked arithmetic wraps negative.
+        Path file = patchInt(patchInt(create(tmp), JrobinReader.DS_COUNT_AT, Integer.MAX_VALUE),
+                JrobinReader.ARC_COUNT_AT, 214_748_359);
         assertThatThrownBy(() -> JrobinReader.read(file))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("header counts do not fit the file size");
+                .hasMessageContaining(DO_NOT_FIT);
+    }
+
+    @Test
+    void rejectsZeroDataSources(@TempDir Path tmp) throws Exception {
+        Path file = patchInt(create(tmp), JrobinReader.DS_COUNT_AT, 0);
+        assertThatThrownBy(() -> JrobinReader.read(file))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("header has no data sources");
+    }
+
+    @Test
+    void readsZeroArchives(@TempDir Path tmp) throws Exception {
+        RrdFile rrd = JrobinReader.read(patchInt(create(tmp), JrobinReader.ARC_COUNT_AT, 0));
+        assertThat(rrd.dataSources()).hasSize(2);
+        assertThat(rrd.archives()).isEmpty();
+    }
+
+    @Test
+    void rejectsFilesThatAreNotJrobin(@TempDir Path tmp) throws Exception {
+        for (int length : new int[] {10, 400}) {
+            Path file = tmp.resolve("garbage-" + length + ".jrb");
+            Files.write(file, new byte[length]);
+            assertThatThrownBy(() -> JrobinReader.read(file)).as("%d zero bytes", length)
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("not a JRobin RRD file");
+        }
+    }
+
+    @Test
+    void rejectsFileCutInsideTheHeader(@TempDir Path tmp) throws Exception {
+        byte[] bytes = Files.readAllBytes(create(tmp));
+        Path cut = tmp.resolve("cut-header.jrb");
+        Files.write(cut, Arrays.copyOf(bytes, JrobinReader.HEADER_BYTES - 1));
+        assertThatThrownBy(() -> JrobinReader.read(cut))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("not a JRobin RRD file");
     }
 }

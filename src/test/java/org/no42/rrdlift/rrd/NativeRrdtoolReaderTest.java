@@ -181,7 +181,7 @@ class NativeRrdtoolReaderTest {
             Path file = zeroDataSources(tmp, rows);
             assertThatThrownBy(() -> NativeRrdtoolReader.read(file)).as("row count %d", rows)
                     .isInstanceOf(IOException.class)
-                    .hasMessageContaining("header counts do not fit the file size");
+                    .hasMessageContaining("header has no data sources");
         }
     }
 }

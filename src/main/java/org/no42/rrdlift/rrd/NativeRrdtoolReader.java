@@ -63,7 +63,10 @@ public final class NativeRrdtoolReader {
         p += 24 + PAR_BYTES;
         long cap = b.capacity();
         // rrdtool never writes ds_cnt=0, and without data sources the row bounds check below passes any row count.
-        if (dsCount < 1 || rraCount < 0 || dsCount > cap / 120 || rraCount > cap / 120
+        if (dsCount == 0) {
+            throw new IOException(file + ": header has no data sources");
+        }
+        if (dsCount < 0 || rraCount < 0 || dsCount > cap / 120 || rraCount > cap / 120
                 || p + dsCount * 120 + rraCount * 120 + 16 + dsCount * 112 + rraCount * dsCount * PAR_BYTES
                         + rraCount * 8 > cap) {
             throw countsDoNotFit(file);
