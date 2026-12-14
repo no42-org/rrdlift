@@ -196,6 +196,7 @@ Two weeks cover two weekly traffic cycles, including any weekend batch jobs.
    rrdlift backfill --plan plan.json --write-url "$MIMIR/api/v1/push" --read-url "$MIMIR/prometheus" --org-id "$REHEARSAL_TENANT" --opennms-home "$OPENNMS_HOME" --rate 20000
    ```
    Raise `--rate` while the Mimir distributors and ingesters stay healthy, and note the value for phase 3.
+   Retries count against `--rate`, so take the value from a run without 429 or 5xx answers.
    Do not use `verify` as a gate here.
    The copy overlaps the rehearsal's live samples, so mismatches are expected.
 

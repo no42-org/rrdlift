@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -178,6 +179,38 @@ class BackfillerTest {
                 .containsExactly(1L, 2L, 4L, 8L, 16L, 32L, 60L, 60L);
         assertThat(sleeps).allMatch(n -> n > 0 && n <= 60_000_000_000L);
         assertThat(sleeps.get(69)).isEqualTo(60_000_000_000L);
+    }
+
+    @Test
+    void retriedBatchIsChargedAgainstTheRateLimit() throws Exception {
+        // At 1e9 samples/s one sample costs 1 ns, and the clock moves only while the limiter waits,
+        // so after a final zero-permit acquire the clock reads the number of samples charged.
+        // The first series holds more than 100 samples, so the failed first batch is a full 100.
+        AtomicLong clock = new AtomicLong();
+        RateLimiter limiter = new RateLimiter(1e9, clock::get, clock::addAndGet);
+        backend.failNextWrites(1, 503);
+        Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
+                limiter, 1, 100, 1, n -> { }, QUIET);
+
+        assertThat(b.run(plan, false).paused()).isFalse();
+        limiter.acquire(0);
+
+        assertThat(clock.get()).isEqualTo(expectedSamples() + 100);
+    }
+
+    @Test
+    void exhaustedRetriesChargeEveryAttempt() throws Exception {
+        // Same clock trick as above. Both attempts at the first full 100-sample batch fail, so backfill pauses.
+        AtomicLong clock = new AtomicLong();
+        RateLimiter limiter = new RateLimiter(1e9, clock::get, clock::addAndGet);
+        backend.failNextWrites(2, 503);
+        Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
+                limiter, 1, 100, 1, n -> { }, QUIET);
+
+        assertThat(b.run(plan, false).paused()).isTrue();
+        limiter.acquire(0);
+
+        assertThat(clock.get()).isEqualTo(200);
     }
 
     @Test

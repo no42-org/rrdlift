@@ -210,11 +210,14 @@ public final class Backfiller {
         return record(file, pass, Checkpoint.Status.DONE, written, attempts, null, labelHash);
     }
 
-    /** Returns the attempt number that succeeded. Throws WriteException for permanent errors. */
+    /**
+     * Returns the attempt number that succeeded. Throws WriteException for permanent errors.
+     * Charges the rate limiter for every attempt, so retries count against {@code --rate}.
+     */
     private int send(List<TimeSeries> batch, int samples) throws WriteException, PauseException, InterruptedException {
-        limiter.acquire(samples);
         IOException last = null;
         for (int attempt = 1; attempt <= maxRetries + 1; attempt++) {
+            limiter.acquire(samples);
             try {
                 client.write(batch);
                 return attempt;
