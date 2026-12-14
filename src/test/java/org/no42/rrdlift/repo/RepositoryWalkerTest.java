@@ -170,6 +170,49 @@ class RepositoryWalkerTest {
     }
 
     @Test
+    void skipsRootLinkedToAnotherRoot(@TempDir Path tmp) throws Exception {
+        Path icmp = Files.createDirectories(tmp.resolve("response/10.0.0.1"));
+        Files.writeString(icmp.resolve("ds.properties"), "icmp=icmp\n");
+        Files.write(icmp.resolve("icmp.rrd"), new byte[] {0});
+        Assumptions.assumeTrue(symlink(tmp.resolve("snmp"), Path.of("response")), "symlinks not supported");
+
+        WalkResult result = RepositoryWalker.walk(tmp);
+        assertThat(result.items()).extracting(WorkItem::resourceId).containsExactly("response/10.0.0.1/icmp");
+        assertThat(result.skipped()).containsExactly(
+                new WalkResult.Skipped(tmp.resolve("snmp"), "symlink to response, planned there"));
+    }
+
+    @Test
+    void skipsSymlinkToParentOfTheRoots(@TempDir Path tmp) throws Exception {
+        Path self = TestRepos.create(tmp).resolve("snmp/self");
+        Assumptions.assumeTrue(symlink(self, Path.of("..")), "symlinks not supported");
+
+        WalkResult result = RepositoryWalker.walk(tmp);
+        assertThat(result.items()).hasSize(3);
+        assertThat(result.skipped()).containsExactly(
+                new WalkResult.Skipped(self, "symlink to a parent of snmp, not followed"));
+    }
+
+    @Test
+    void plansDirectoryBehindTwoOutsideLinksOnce(@TempDir Path tmp) throws Exception {
+        Path target = Files.createDirectories(tmp.resolve("elsewhere/9/eth0"));
+        Files.writeString(target.resolve("ds.properties"), "ifInOctets=mib2-interfaces\n");
+        Files.write(target.resolve("mib2-interfaces.rrd"), new byte[] {0});
+        Path rrd = tmp.resolve("rrd");
+        Path snmp = Files.createDirectories(rrd.resolve("snmp"));
+        Assumptions.assumeTrue(symlink(snmp.resolve("9"), tmp.resolve("elsewhere/9")), "symlinks not supported");
+        symlink(snmp.resolve("9b"), tmp.resolve("elsewhere/9"));
+
+        WalkResult result = RepositoryWalker.walk(rrd);
+        assertThat(result.items()).hasSize(1);
+        // Which link wins depends on the directory listing order.
+        String kept = RepositoryWalker.nodePrefix(result.items().get(0).resourceId());
+        String other = kept.equals("snmp/9") ? "snmp/9b" : "snmp/9";
+        assertThat(result.skipped()).containsExactly(
+                new WalkResult.Skipped(rrd.resolve(other), "same directory as " + kept));
+    }
+
+    @Test
     void walksSymlinkedRoot(@TempDir Path tmp) throws Exception {
         Path real = TestRepos.create(tmp.resolve("real"));
         Path rrd = Files.createDirectories(tmp.resolve("rrd"));

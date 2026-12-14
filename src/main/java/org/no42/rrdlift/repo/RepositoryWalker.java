@@ -15,6 +15,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,21 +43,46 @@ public final class RepositoryWalker {
                 realRoots.put(root, top.toRealPath());
             }
         }
+        // A root linked to or around another root is dropped, so the real one is walked and the link is reported.
+        for (String root : List.copyOf(realRoots.keySet())) {
+            Path top = rrdDir.resolve(root);
+            if (Files.isSymbolicLink(top)) {
+                Map<String, Path> others = new LinkedHashMap<>(realRoots);
+                others.remove(root);
+                String reason = linkSkipReason(realRoots.get(root), others);
+                if (reason != null) {
+                    skipped.add(new WalkResult.Skipped(top, reason));
+                    realRoots.remove(root);
+                }
+            }
+        }
+        Map<Object, Path> visited = new HashMap<>();
         for (String root : realRoots.keySet()) {
             Path top = rrdDir.resolve(root);
             Files.walkFileTree(top, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
                     new SimpleFileVisitor<>() {
                         @Override
                         public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                            // The walk follows links so nodes linked in from elsewhere are found. A link to a
-                            // directory inside the roots would plan the same files under a second resourceId,
-                            // so only the real path, the one OpenNMS writes to, is planned.
+                            // The walk follows links so nodes linked in from elsewhere are found. Each real
+                            // directory is planned once, or its files would appear under a second resourceId.
+                            String reason = null;
                             if (!dir.equals(top) && Files.isSymbolicLink(dir)) {
-                                String target = pathInRoots(dir.toRealPath(), realRoots);
-                                if (target != null) {
-                                    skipped.add(new WalkResult.Skipped(dir, "symlink to " + target + ", planned there"));
-                                    return FileVisitResult.SKIP_SUBTREE;
+                                try {
+                                    reason = linkSkipReason(dir.toRealPath(), realRoots);
+                                } catch (IOException e) {
+                                    reason = cannotRead(e);
                                 }
+                            }
+                            // fileKey is null where the file system has no inode, and then duplicates go unnoticed.
+                            if (reason == null && attrs.fileKey() != null) {
+                                Path first = visited.putIfAbsent(attrs.fileKey(), dir);
+                                if (first != null) {
+                                    reason = "same directory as " + relative(rrdDir, first);
+                                }
+                            }
+                            if (reason != null) {
+                                skipped.add(new WalkResult.Skipped(dir, reason));
+                                return FileVisitResult.SKIP_SUBTREE;
                             }
                             walkDirectory(rrdDir, dir, items, skipped);
                             return FileVisitResult.CONTINUE;
@@ -161,12 +187,19 @@ public final class RepositoryWalker {
         return String.join("/", parts);
     }
 
-    /** Returns {@code realPath} as a path below the rrd directory, or null when no walked root contains it. */
-    private static String pathInRoots(Path realPath, Map<String, Path> realRoots) {
+    /**
+     * Returns why a link to {@code realTarget} must not be followed, or null when no root is inside or around it.
+     * A target inside a root is planned under its real path; a target around a root would walk that root again.
+     */
+    private static String linkSkipReason(Path realTarget, Map<String, Path> realRoots) {
         for (Map.Entry<String, Path> root : realRoots.entrySet()) {
-            if (realPath.startsWith(root.getValue())) {
-                String below = relative(root.getValue(), realPath);
-                return below.isEmpty() ? root.getKey() : root.getKey() + "/" + below;
+            if (realTarget.startsWith(root.getValue())) {
+                String below = relative(root.getValue(), realTarget);
+                String target = below.isEmpty() ? root.getKey() : root.getKey() + "/" + below;
+                return "symlink to " + target + ", planned there";
+            }
+            if (root.getValue().startsWith(realTarget)) {
+                return "symlink to a parent of " + root.getKey() + ", not followed";
             }
         }
         return null;
