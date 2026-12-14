@@ -63,6 +63,41 @@ class SampleGeneratorTest {
     }
 
     @Test
+    void finestResolutionSkipsLongerPredictionArchive() {
+        DataSource ds = new DataSource("x", "GAUGE", 600, 0, NaN, 5, 0, 0);
+        double[] prediction = {77, 77, 77, 77, 77, 77, 77, 77};
+        RrdFile rrd = new RrdFile("0003", 300, L, List.of(ds), List.of(
+                new Archive("AVERAGE", 1, 0.5, column(new double[] {1.1, 1.2, 1.3, 1.4})),
+                new Archive("HWPREDICT", 1, 0, column(prediction)),
+                new Archive("DEVPREDICT", 1, 0, column(prediction)),
+                new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3}))));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
+                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2),
+                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+        assertThat(SampleGenerator.oldestRowTime(rrd)).isEqualTo(L - 7200);
+    }
+
+    @Test
+    void finestResolutionUsesLongerMaxArchive() {
+        DataSource ds = new DataSource("x", "GAUGE", 600, 0, NaN, 5, 0, 0);
+        RrdFile rrd = new RrdFile("0003", 300, L, List.of(ds), List.of(
+                new Archive("AVERAGE", 1, 0.5, column(new double[] {1.3, 1.4})),
+                new Archive("MAX", 1, 0.5, column(new double[] {1.1, 1.2, 1.3, 1.4}))));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
+                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+    }
+
+    @Test
+    void predictionOnlyFileFallsBackToCoarseAverage() {
+        DataSource ds = new DataSource("x", "GAUGE", 600, 0, NaN, 5, 0, 0);
+        RrdFile rrd = new RrdFile("0003", 300, L, List.of(ds), List.of(
+                new Archive("HWPREDICT", 1, 0, column(new double[] {77, 77, 77, 77})),
+                new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3}))));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
+                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2), Map.entry(L, 2.3));
+    }
+
+    @Test
     void reconstructsCounterBackwardsFromLastDs() {
         RrdFile rrd = synthetic("COUNTER", 10000, 50, L + 100,
                 new double[] {1, 2, NaN, 4}, new double[] {0.5, 0.25, 7});
