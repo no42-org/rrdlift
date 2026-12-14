@@ -215,10 +215,12 @@ Then, in the Karaf shell:
 feature:uninstall opennms-plugins-prometheus-remotewrite
 feature:uninstall opennms-timeseries-api
 feature:list -i | grep '(timeseries|remotewrite)'
+feature:list | grep '(timeseries|remotewrite)'
 ```
-The last command must print nothing.
-Keep the parentheses.
-Karaf's `grep` has no `-E` option, and without them the alternation matches nothing even while the features are installed.
+`feature:uninstall` may print an error or close the session, so trust only the last two commands.
+The first of the two must print nothing.
+The second must list `opennms-timeseries-api` and `opennms-plugins-prometheus-remotewrite` as `Uninstalled`, which shows the pattern matches.
+Karaf's `grep` has no `-E` option, so keep the parentheses.
 The writes stop as soon as the uninstall finishes and stay stopped after a restart.
 RRD stayed the strategy all along.
 Data cost: none.
