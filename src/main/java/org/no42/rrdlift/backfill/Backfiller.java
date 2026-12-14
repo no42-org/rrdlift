@@ -219,10 +219,10 @@ public final class Backfiller {
                 client.write(batch);
                 return attempt;
             } catch (WriteException e) {
-                if (e.status() == 401 || e.status() == 403) {
+                if (e.credentialsRejected()) {
                     // Every later file would fail the same way, so stop instead of marking them all FAILED.
-                    throw new PauseException("the backend rejected the credentials (" + e.getMessage() + "). Check "
-                            + "--bearer-token-file or --basic-auth-user and their secrets.", e);
+                    throw new PauseException("the backend refused the credentials (" + e.getMessage() + "). Check "
+                            + "the backend credentials and their permissions.", e);
                 }
                 if (!e.retryable()) {
                     throw e;

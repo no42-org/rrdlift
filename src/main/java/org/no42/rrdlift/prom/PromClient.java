@@ -63,7 +63,7 @@ public final class PromClient {
                 .header("Content-Type", "application/x-protobuf")
                 .header("X-Prometheus-Remote-Write-Version", "0.1.0")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        HttpResponse<String> resp = send(headers(req));
+        HttpResponse<String> resp = send(build(req));
         if (resp.statusCode() / 100 != 2) {
             throw new WriteException(resp.statusCode(), resp.body());
         }
@@ -97,9 +97,9 @@ public final class PromClient {
     private JsonNode get(String pathAndQuery) throws IOException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(readUrl.toString().replaceAll("/+$", "") + pathAndQuery))
                 .timeout(Duration.ofSeconds(60)).GET();
-        HttpResponse<String> resp = send(headers(req));
+        HttpResponse<String> resp = send(build(req));
         if (resp.statusCode() / 100 != 2) {
-            throw new IOException("GET " + pathAndQuery + " failed with HTTP " + resp.statusCode() + ": " + resp.body());
+            throw new IOException("GET " + pathAndQuery + " failed with " + WriteException.describe(resp.statusCode(), resp.body()));
         }
         JsonNode root = JSON.readTree(resp.body());
         if (!"success".equals(root.path("status").asText())) {
@@ -108,7 +108,8 @@ public final class PromClient {
         return root.path("data");
     }
 
-    private HttpRequest headers(HttpRequest.Builder req) {
+    /** Adds the tenant and credential headers and builds the request. */
+    private HttpRequest build(HttpRequest.Builder req) {
         if (orgId != null) {
             req.header("X-Scope-OrgID", orgId);
         }

@@ -43,7 +43,8 @@ public final class FakeBackend implements AutoCloseable {
     private volatile long dropOlderThanMs = Long.MIN_VALUE;
     private volatile int failWrites;
     private volatile int failStatus;
-    private volatile String requiredAuthorization;
+    private final Map<String, String> requiredHeaders = new ConcurrentHashMap<>();
+    private volatile int unauthorizedStatus = 401;
 
     private FakeBackend(HttpServer server) {
         this.server = server;
@@ -94,7 +95,16 @@ public final class FakeBackend implements AutoCloseable {
 
     /** Answers 401 to every request whose Authorization header is not exactly {@code headerValue}. */
     public void requireAuthorization(String headerValue) {
-        requiredAuthorization = headerValue;
+        requireHeader("Authorization", headerValue, 401);
+    }
+
+    /**
+     * Answers {@code status} to every request without header {@code name} set to {@code value}. Like a careless proxy,
+     * the error body echoes the header values the request carried.
+     */
+    public void requireHeader(String name, String value, int status) {
+        requiredHeaders.put(name, value);
+        unauthorizedStatus = status;
     }
 
     public synchronized void failNextWrites(int count, int status) {
@@ -216,11 +226,17 @@ public final class FakeBackend implements AutoCloseable {
     }
 
     private boolean rejectUnauthorized(HttpExchange ex) throws IOException {
-        String required = requiredAuthorization;
-        if (required == null || required.equals(ex.getRequestHeaders().getFirst("Authorization"))) {
+        StringBuilder echo = new StringBuilder();
+        boolean ok = true;
+        for (Map.Entry<String, String> h : requiredHeaders.entrySet()) {
+            String actual = ex.getRequestHeaders().getFirst(h.getKey());
+            echo.append(' ').append(h.getKey()).append('=').append(actual);
+            ok &= h.getValue().equals(actual);
+        }
+        if (ok) {
             return false;
         }
-        respond(ex, 401, "unauthorized");
+        respond(ex, unauthorizedStatus, "unauthorized, got" + echo);
         return true;
     }
 

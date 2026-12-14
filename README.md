@@ -69,6 +69,8 @@ A bearer token together with `--basic-auth-user` is an error, also when the toke
 `RRDLIFT_BASIC_AUTH_PASSWORD` is read only when `--basic-auth-user` is given.
 `--org-id` works with both schemes.
 A missing or wrong credential fails with the backend's HTTP 401 or 403 in the message.
+rrdlift never prints the response body of a 401 or 403, because a proxy may echo the credentials in it.
+`backfill` pauses with exit 2 on a 401 or 403, so a rerun with fixed credentials resumes where it stopped.
 Credentials travel in plain text over `http://` URLs; use `https://` for any backend outside the local host.
 
 Grafana Cloud uses basic auth: the user is the Prometheus instance ID and the password an access policy token.

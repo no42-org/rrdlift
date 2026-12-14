@@ -114,6 +114,40 @@ class PromClientTest {
     }
 
     @Test
+    void sendsTenantAndCredentialsTogether() throws Exception {
+        backend.requireHeader("X-Scope-OrgID", "tenant-a", 401);
+        backend.requireAuthorization("Bearer t0k");
+        PromClient authed = new PromClient(backend.writeUrl(), backend.readUrl(), "tenant-a", BackendAuth.bearer("t0k"));
+        authed.write(List.of(new TimeSeries(LABELS, new long[] {1_000_000}, new double[] {1})));
+        assertThat(authed.query(Selectors.exact(LABELS), 1_000)).hasSize(1);
+        assertThat(authed.series(Selectors.exact(LABELS), 0, 2_000)).containsExactly(LABELS);
+    }
+
+    @Test
+    void rejectedCredentialsNeverEchoTheResponseBody() {
+        backend.requireAuthorization("Bearer t0k");
+        PromClient wrong = new PromClient(backend.writeUrl(), backend.readUrl(), null, BackendAuth.bearer("wr0ng-t0k"));
+        List<TimeSeries> one = List.of(new TimeSeries(LABELS, new long[] {1000}, new double[] {1}));
+        assertThatThrownBy(() -> wrong.write(one)).isInstanceOfSatisfying(WriteException.class, e -> {
+            assertThat(e.credentialsRejected()).isTrue();
+            assertThat(e.getMessage()).contains("HTTP 401").doesNotContain("wr0ng-t0k");
+        });
+        assertThatThrownBy(() -> wrong.query(Selectors.exact(LABELS), 1_000))
+                .hasMessageContaining("HTTP 401").message().doesNotContain("wr0ng-t0k");
+        assertThatThrownBy(() -> wrong.series(Selectors.exact(LABELS), 0, 2_000))
+                .hasMessageContaining("HTTP 401").message().doesNotContain("wr0ng-t0k");
+    }
+
+    @Test
+    void onlyUnauthorizedAndForbiddenCountAsRejectedCredentials() {
+        assertThat(new WriteException(401, "").credentialsRejected()).isTrue();
+        assertThat(new WriteException(403, "").credentialsRejected()).isTrue();
+        for (int status : new int[] {400, 404, 429, 500}) {
+            assertThat(new WriteException(status, "").credentialsRejected()).as("HTTP %d", status).isFalse();
+        }
+    }
+
+    @Test
     void missingCredentialsSurfaceTheBackendStatus() {
         backend.requireAuthorization("Bearer t0k");
         List<TimeSeries> one = List.of(new TimeSeries(LABELS, new long[] {1000}, new double[] {1}));

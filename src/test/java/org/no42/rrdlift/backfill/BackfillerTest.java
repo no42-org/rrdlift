@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.plan.Plan;
 import org.no42.rrdlift.plan.PlanEntry;
@@ -112,12 +114,14 @@ class BackfillerTest {
                 .allMatch(e -> e.status() == Checkpoint.Status.DONE);
     }
 
-    @Test
-    void rejectedCredentialsPauseAtOnceInsteadOfFailingEveryFile() throws Exception {
-        backend.requireAuthorization("Bearer t0k");
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void rejectedCredentialsPauseAtOnceInsteadOfFailingEveryFile(int status) throws Exception {
+        backend.requireHeader("Authorization", "Bearer t0k", status);
         Backfiller.Outcome outcome = backfiller(2000, 3).run(plan, false);
         assertThat(outcome.paused()).isTrue();
-        assertThat(outcome.pauseReason()).contains("401").contains("credentials");
+        assertThat(outcome.pauseReason()).contains("HTTP " + status).contains("credentials")
+                .doesNotContain("unauthorized");
         assertThat(outcome.failed()).isZero();
         assertThat(backend.writeCount()).isEqualTo(1);
         assertThat(new Checkpoint(tmp).load("RECENT")).isEmpty();

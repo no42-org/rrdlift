@@ -95,7 +95,13 @@ class PreflightCommandTest {
             assertThat(without.exit()).isEqualTo(1);
             assertThat(without.err()).contains("HTTP 401");
 
+            Path wrongFile = Files.writeString(tmp.resolve("wrong"), "wr0ng-s3cr3t\n");
+            Captured wrong = run(concat(base, "--bearer-token-file", wrongFile.toString()));
+            assertThat(wrong.exit()).isEqualTo(1);
+            assertThat(wrong.err()).contains("HTTP 401");
+
             assertThat(withToken.out() + withToken.err() + without.out() + without.err()).doesNotContain(token);
+            assertThat(wrong.out() + wrong.err()).doesNotContain("wr0ng-s3cr3t");
         }
     }
 
