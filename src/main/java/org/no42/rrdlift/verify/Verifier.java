@@ -11,14 +11,16 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeSet;
 import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.plan.EntryClass;
-import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.plan.LabelHash;
 import org.no42.rrdlift.plan.PlanEntry;
 import org.no42.rrdlift.prom.PromClient;
@@ -45,10 +47,14 @@ public final class Verifier {
     }
 
     /**
-     * Checkpoint state against the plan. {@code notDone} lists the writable files that are not DONE in both passes,
-     * sorted; {@code notMigrated} counts the plan entries without labels per class.
+     * Checkpoint state against the plan. {@code notDone} counts the writable files that are not DONE in both passes;
+     * {@code firstNotDone} holds the first 20 of them in sorted order, {@code failed} those whose last attempt in
+     * either pass failed. {@code notMigrated} counts the plan entries without labels per class.
      */
-    public record Completeness(int writableFiles, List<String> notDone, Map<EntryClass, Integer> notMigrated) {}
+    public record Completeness(int writableFiles, int notDone, List<String> firstNotDone, int failed,
+                               Map<EntryClass, Integer> notMigrated) {}
+
+    static final int NOT_DONE_SHOWN = 20;
 
     private final PromClient client;
     private final RrdOpener opener;
@@ -60,34 +66,63 @@ public final class Verifier {
         this.tolerance = tolerance;
     }
 
-    public static Completeness completeness(Plan plan, Checkpoint checkpoint) throws IOException {
+    public static Completeness completeness(PlanFile plan, Checkpoint checkpoint)
+            throws IOException, InterruptedException {
         Map<String, Checkpoint.Entry> recent = checkpoint.load(Pass.RECENT.name());
         Map<String, Checkpoint.Entry> older = checkpoint.load(Pass.OLDER.name());
-        Map<String, List<PlanEntry>> writable = plan.writableByFile();
-        List<String> notDone = writable.keySet().stream().filter(f -> {
-            String hash = LabelHash.of(writable.get(f));
-            return !done(recent.get(f), hash) || !done(older.get(f), hash);
-        }).sorted().toList();
+        int[] counts = new int[3]; // writable, not done, failed
+        TreeSet<String> first = new TreeSet<>();
         Map<EntryClass, Integer> notMigrated = new EnumMap<>(EntryClass.class);
-        for (PlanEntry e : plan.entries()) {
-            if (e.labels() == null) {
-                notMigrated.merge(e.entryClass(), 1, Integer::sum);
+        plan.forEach(group -> {
+            for (PlanEntry e : group.entries()) {
+                if (e.labels() == null) {
+                    notMigrated.merge(e.entryClass(), 1, Integer::sum);
+                }
             }
-        }
-        return new Completeness(writable.size(), notDone, notMigrated);
+            List<PlanEntry> writable = group.writable();
+            if (writable.isEmpty()) {
+                return true;
+            }
+            counts[0]++;
+            String hash = LabelHash.of(writable);
+            Checkpoint.Entry r = recent.get(group.file());
+            Checkpoint.Entry o = older.get(group.file());
+            if (!done(r, hash) || !done(o, hash)) {
+                counts[1]++;
+                if (isFailed(r) || isFailed(o)) {
+                    counts[2]++;
+                }
+                first.add(group.file());
+                if (first.size() > NOT_DONE_SHOWN) {
+                    first.pollLast();
+                }
+            }
+            return true;
+        });
+        return new Completeness(counts[0], counts[1], List.copyOf(first), counts[2], notMigrated);
+    }
+
+    private static boolean isFailed(Checkpoint.Entry e) {
+        return e != null && e.status() == Checkpoint.Status.FAILED;
     }
 
     private static boolean done(Checkpoint.Entry e, String hash) {
         return e != null && e.status() == Checkpoint.Status.DONE && (e.labelHash() == null || e.labelHash().equals(hash));
     }
 
-    public static List<String> select(Plan plan, Checkpoint checkpoint, boolean all, double percent, long seed)
-            throws IOException {
-        List<String> files = new ArrayList<>(plan.writableByFile().keySet());
+    public static List<String> select(PlanFile plan, Checkpoint checkpoint, boolean all, double percent, long seed)
+            throws IOException, InterruptedException {
+        List<String> files = new ArrayList<>();
+        plan.forEach(group -> {
+            if (!group.writable().isEmpty()) {
+                files.add(group.file());
+            }
+            return true;
+        });
         if (all) {
             return files;
         }
-        Set<String> known = new java.util.HashSet<>(files);
+        Set<String> known = new HashSet<>(files);
         Set<String> selected = new LinkedHashSet<>();
         for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
             checkpoint.load(pass).values().stream().filter(e -> e.attempts() > 1).map(Checkpoint.Entry::file)
@@ -100,41 +135,48 @@ public final class Verifier {
         return List.copyOf(selected);
     }
 
-    public Report verify(Plan plan, Collection<String> files) {
-        Map<String, List<PlanEntry>> byFile = plan.writableByFile();
+    /** Checks the planned files named in {@code files}, in plan order. */
+    public Report verify(PlanFile plan, Collection<String> files) throws IOException, InterruptedException {
+        Set<String> wanted = new HashSet<>(files);
         List<Mismatch> mismatches = new ArrayList<>();
-        int seriesCount = 0;
-        long samples = 0;
-        for (String file : files) {
-            RrdFile rrd;
-            Map<String, Series> byDs = new HashMap<>();
-            try {
-                rrd = opener.open(Path.of(file));
-                for (Series s : SampleGenerator.generate(rrd, Pass.ALL)) {
-                    byDs.put(s.dsName(), s);
-                }
-            } catch (IOException | RuntimeException e) {
-                mismatches.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
+        long[] totals = new long[2]; // series, samples
+        plan.forEach(group -> {
+            if (wanted.contains(group.file())) {
+                check(group.file(), group.writable(), mismatches, totals);
+            }
+            return true;
+        });
+        return new Report(files.size(), (int) totals[0], totals[1], List.copyOf(mismatches));
+    }
+
+    private void check(String file, List<PlanEntry> writable, List<Mismatch> mismatches, long[] totals) {
+        RrdFile rrd;
+        Map<String, Series> byDs = new HashMap<>();
+        try {
+            rrd = opener.open(Path.of(file));
+            for (Series s : SampleGenerator.generate(rrd, Pass.ALL)) {
+                byDs.put(s.dsName(), s);
+            }
+        } catch (IOException | RuntimeException e) {
+            mismatches.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
+            return;
+        }
+        for (PlanEntry entry : writable) {
+            Series s = byDs.get(entry.dsName());
+            if (s == null || s.size() == 0) {
                 continue;
             }
-            for (PlanEntry entry : byFile.getOrDefault(file, List.of())) {
-                Series s = byDs.get(entry.dsName());
-                if (s == null || s.size() == 0) {
-                    continue;
-                }
-                seriesCount++;
-                samples += s.size();
-                Map<Long, Double> actual;
-                try {
-                    actual = readBack(entry.labels(), s.timesMs()[0] / 1000, rrd.lastUpdate());
-                } catch (IOException | RuntimeException e) {
-                    mismatches.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
-                    continue;
-                }
-                compare(file, s, actual, mismatches);
+            totals[0]++;
+            totals[1] += s.size();
+            Map<Long, Double> actual;
+            try {
+                actual = readBack(entry.labels(), s.timesMs()[0] / 1000, rrd.lastUpdate());
+            } catch (IOException | RuntimeException e) {
+                mismatches.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
+                continue;
             }
+            compare(file, s, actual, mismatches);
         }
-        return new Report(files.size(), seriesCount, samples, List.copyOf(mismatches));
     }
 
     private Map<Long, Double> readBack(Map<String, String> labels, long firstSec, long lastUpdate) throws IOException {
