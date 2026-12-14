@@ -64,8 +64,7 @@ public final class RepositoryWalker {
 
                         @Override
                         public FileVisitResult visitFileFailed(Path file, IOException e) {
-                            String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                            skipped.add(new WalkResult.Skipped(file, "cannot read: " + message));
+                            skipped.add(new WalkResult.Skipped(file, cannotRead(e)));
                             return FileVisitResult.CONTINUE;
                         }
                     });
@@ -171,6 +170,10 @@ public final class RepositoryWalker {
             }
         }
         return null;
+    }
+
+    private static String cannotRead(IOException e) {
+        return "cannot read: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
     }
 
     private static Properties load(Path file, List<WorkItem> items, List<WalkResult.Skipped> skipped) {
