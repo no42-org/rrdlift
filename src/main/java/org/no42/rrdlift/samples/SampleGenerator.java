@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
@@ -17,6 +18,13 @@ import org.no42.rrdlift.rrd.RrdFile;
 
 /** Turns RRD archives into gauge samples or synthetic raw counter samples. */
 public final class SampleGenerator {
+
+    /**
+     * At one PDP per row these CFs all store the PDP itself, so the longest of them is the finest history. FIRST and
+     * TOTAL are JRobin's. Anything else, such as the Holt-Winters HWPREDICT or FAILURES archives, is derived data and
+     * never history.
+     */
+    private static final Set<String> MEASURED_CFS = Set.of("AVERAGE", "MIN", "MAX", "LAST", "FIRST", "TOTAL");
 
     private SampleGenerator() {}
 
@@ -51,7 +59,7 @@ public final class SampleGenerator {
 
     static List<Archive> selectArchives(RrdFile rrd) {
         Optional<Archive> finest = rrd.archives().stream()
-                .filter(a -> a.pdpPerRow() == 1)
+                .filter(a -> a.pdpPerRow() == 1 && MEASURED_CFS.contains(a.cf()))
                 .max(Comparator.comparingInt(a -> a.rows().length));
         List<Archive> selected = new ArrayList<>();
         finest.ifPresent(selected::add);
