@@ -200,6 +200,8 @@ Peak heap after garbage collection, measured with 8 data sources per file and a 
 | 100,000 | 1.4 GiB | 2.3 GiB | 2.9 GiB | 3.0 GiB | `4g` |
 | 1,000,000 | 13.5 GiB | 22.1 GiB | 28.3 GiB | 29.0 GiB | `36g` |
 
+`plan` still needs the heap in the table.
+It can run on another machine that sees `share/rrd` at the same absolute path, because `plan.json` stores absolute paths.
 The process needs about 2 GiB of memory beyond `-Xmx`.
 Without `-Xmx` the JVM takes a quarter of the RAM or of the container memory limit.
 Pass the heap to the jar as `java -Xmx36g -jar rrdlift_*.jar` and to the container as `docker run -e JAVA_TOOL_OPTIONS=-Xmx36g`.
