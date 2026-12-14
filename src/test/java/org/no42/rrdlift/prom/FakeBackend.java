@@ -43,6 +43,8 @@ public final class FakeBackend implements AutoCloseable {
     private volatile long dropOlderThanMs = Long.MIN_VALUE;
     private volatile int failWrites;
     private volatile int failStatus;
+    private final Map<String, String> requiredHeaders = new ConcurrentHashMap<>();
+    private volatile int unauthorizedStatus = 401;
 
     private FakeBackend(HttpServer server) {
         this.server = server;
@@ -91,6 +93,20 @@ public final class FakeBackend implements AutoCloseable {
         dropOlderThanMs = ms;
     }
 
+    /** Answers 401 to every request whose Authorization header is not exactly {@code headerValue}. */
+    public void requireAuthorization(String headerValue) {
+        requireHeader("Authorization", headerValue, 401);
+    }
+
+    /**
+     * Answers {@code status} to every request without header {@code name} set to {@code value}. Like a careless proxy,
+     * the error body echoes the header values the request carried.
+     */
+    public void requireHeader(String name, String value, int status) {
+        requiredHeaders.put(name, value);
+        unauthorizedStatus = status;
+    }
+
     public synchronized void failNextWrites(int count, int status) {
         failWrites = count;
         failStatus = status;
@@ -105,6 +121,9 @@ public final class FakeBackend implements AutoCloseable {
         requests.add("POST " + ex.getRequestURI() + " X-Scope-OrgID=" + ex.getRequestHeaders().getFirst("X-Scope-OrgID"));
         byte[] body = Snappy.uncompress(ex.getRequestBody().readAllBytes());
         writes.incrementAndGet();
+        if (rejectUnauthorized(ex)) {
+            return;
+        }
         synchronized (this) {
             if (failWrites > 0) {
                 failWrites--;
@@ -138,6 +157,9 @@ public final class FakeBackend implements AutoCloseable {
     }
 
     private void series(HttpExchange ex) throws IOException {
+        if (rejectUnauthorized(ex)) {
+            return;
+        }
         Map<String, String> q = params(ex);
         requests.add("GET series " + q.get("match[]"));
         long startMs = q.containsKey("start") ? Math.round(Double.parseDouble(q.get("start")) * 1000) : Long.MIN_VALUE;
@@ -162,6 +184,9 @@ public final class FakeBackend implements AutoCloseable {
     }
 
     private void query(HttpExchange ex) throws IOException {
+        if (rejectUnauthorized(ex)) {
+            return;
+        }
         Map<String, String> q = params(ex);
         String promql = q.get("query");
         long timeMs = Math.round(Double.parseDouble(q.get("time")) * 1000);
@@ -198,6 +223,21 @@ public final class FakeBackend implements AutoCloseable {
             result.add(r);
         }
         respondJson(ex, Map.of("resultType", range.matches() ? "matrix" : "vector", "result", result));
+    }
+
+    private boolean rejectUnauthorized(HttpExchange ex) throws IOException {
+        StringBuilder echo = new StringBuilder();
+        boolean ok = true;
+        for (Map.Entry<String, String> h : requiredHeaders.entrySet()) {
+            String actual = ex.getRequestHeaders().getFirst(h.getKey());
+            echo.append(' ').append(h.getKey()).append('=').append(actual);
+            ok &= h.getValue().equals(actual);
+        }
+        if (ok) {
+            return false;
+        }
+        respond(ex, unauthorizedStatus, "unauthorized, got" + echo);
+        return true;
     }
 
     static boolean matches(String selector, Map<String, String> labels) {

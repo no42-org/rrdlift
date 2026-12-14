@@ -40,12 +40,19 @@ public final class PromClient {
     private final URI writeUrl;
     private final URI readUrl;
     private final String orgId;
+    private final BackendAuth auth;
+
+    /** A client without credentials. */
+    public PromClient(URI writeUrl, URI readUrl, String orgId) {
+        this(writeUrl, readUrl, orgId, BackendAuth.NONE);
+    }
 
     /** {@code readUrl} is the API base, e.g. {@code http://prometheus:9090}; paths /api/v1/... are appended. */
-    public PromClient(URI writeUrl, URI readUrl, String orgId) {
+    public PromClient(URI writeUrl, URI readUrl, String orgId, BackendAuth auth) {
         this.writeUrl = writeUrl;
         this.readUrl = readUrl;
         this.orgId = orgId == null || orgId.isEmpty() ? null : orgId;
+        this.auth = auth;
     }
 
     public void write(List<TimeSeries> series) throws IOException {
@@ -56,7 +63,7 @@ public final class PromClient {
                 .header("Content-Type", "application/x-protobuf")
                 .header("X-Prometheus-Remote-Write-Version", "0.1.0")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        HttpResponse<String> resp = send(tenant(req));
+        HttpResponse<String> resp = send(build(req));
         if (resp.statusCode() / 100 != 2) {
             throw new WriteException(resp.statusCode(), resp.body());
         }
@@ -90,9 +97,9 @@ public final class PromClient {
     private JsonNode get(String pathAndQuery) throws IOException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(readUrl.toString().replaceAll("/+$", "") + pathAndQuery))
                 .timeout(Duration.ofSeconds(60)).GET();
-        HttpResponse<String> resp = send(tenant(req));
+        HttpResponse<String> resp = send(build(req));
         if (resp.statusCode() / 100 != 2) {
-            throw new IOException("GET " + pathAndQuery + " failed with HTTP " + resp.statusCode() + ": " + resp.body());
+            throw new IOException("GET " + pathAndQuery + " failed with " + WriteException.describe(resp.statusCode(), resp.body()));
         }
         JsonNode root = JSON.readTree(resp.body());
         if (!"success".equals(root.path("status").asText())) {
@@ -101,9 +108,13 @@ public final class PromClient {
         return root.path("data");
     }
 
-    private HttpRequest tenant(HttpRequest.Builder req) {
+    /** Adds the tenant and credential headers and builds the request. */
+    private HttpRequest build(HttpRequest.Builder req) {
         if (orgId != null) {
             req.header("X-Scope-OrgID", orgId);
+        }
+        if (auth.header() != null) {
+            req.header("Authorization", auth.header());
         }
         return req.build();
     }

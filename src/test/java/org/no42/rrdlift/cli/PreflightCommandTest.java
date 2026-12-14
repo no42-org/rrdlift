@@ -6,9 +6,12 @@ package org.no42.rrdlift.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.no42.rrdlift.Main;
@@ -73,5 +76,55 @@ class PreflightCommandTest {
                 "--read-url", "http://127.0.0.1:1")).isEqualTo(64);
         assertThat(Main.run("preflight", "--rrd-dir", tmp.toString(), "--oldest-epoch", "1",
                 "--write-url", "http://127.0.0.1:1/api/v1/write")).isEqualTo(64);
+    }
+
+    @Test
+    void bearerTokenFromFileReachesTheBackendAndNeverTheOutput(@TempDir Path tmp) throws Exception {
+        String token = "s3cr3t-token";
+        Path tokenFile = Files.writeString(tmp.resolve("token"), token + "\n");
+        String oldest = Long.toString(System.currentTimeMillis() / 1000 - 3600);
+        try (FakeBackend backend = FakeBackend.start()) {
+            backend.requireAuthorization("Bearer " + token);
+            String[] base = {"preflight", "--oldest-epoch", oldest,
+                "--write-url", backend.writeUrl().toString(), "--read-url", backend.readUrl().toString()};
+
+            Captured withToken = run(concat(base, "--bearer-token-file", tokenFile.toString()));
+            assertThat(withToken.exit()).isZero();
+
+            Captured without = run(base);
+            assertThat(without.exit()).isEqualTo(1);
+            assertThat(without.err()).contains("HTTP 401");
+
+            Path wrongFile = Files.writeString(tmp.resolve("wrong"), "wr0ng-s3cr3t\n");
+            Captured wrong = run(concat(base, "--bearer-token-file", wrongFile.toString()));
+            assertThat(wrong.exit()).isEqualTo(1);
+            assertThat(wrong.err()).contains("HTTP 401");
+
+            assertThat(withToken.out() + withToken.err() + without.out() + without.err()).doesNotContain(token);
+            assertThat(wrong.out() + wrong.err()).doesNotContain("wr0ng-s3cr3t");
+        }
+    }
+
+    private record Captured(int exit, String out, String err) {}
+
+    private static Captured run(String... args) {
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(out, true));
+        System.setErr(new PrintStream(err, true));
+        try {
+            return new Captured(Main.run(args), out.toString(), err.toString());
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+    }
+
+    private static String[] concat(String[] a, String... b) {
+        String[] r = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
     }
 }

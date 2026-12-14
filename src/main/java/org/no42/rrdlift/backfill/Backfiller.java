@@ -222,6 +222,11 @@ public final class Backfiller {
                 client.write(batch);
                 return attempt;
             } catch (WriteException e) {
+                if (e.credentialsRejected()) {
+                    // Every later file would fail the same way, so stop instead of marking them all FAILED.
+                    throw new PauseException("the backend refused the credentials (" + e.getMessage() + "). Check "
+                            + "the backend credentials and their permissions.", e);
+                }
                 if (!e.retryable()) {
                     throw e;
                 }

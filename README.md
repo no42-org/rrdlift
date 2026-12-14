@@ -55,6 +55,34 @@ The backend must accept such out-of-order samples as far back as your oldest RRD
 
 `rrdlift preflight` checks this before anything is written.
 
+### Backend authentication
+
+`preflight`, `snapshot-labels`, `backfill` and `verify` send credentials on remote write and on every query when you give them.
+Secrets come from a file or an environment variable, never from the command line, so they do not appear in the process list.
+
+| Scheme | Options |
+|---|---|
+| Bearer token | `--bearer-token-file <path>`, else `RRDLIFT_BEARER_TOKEN` |
+| HTTP basic auth | `--basic-auth-user <name>` with `--basic-auth-password-file <path>`, else `RRDLIFT_BASIC_AUTH_PASSWORD` |
+
+Leading and trailing whitespace in a secret file is ignored, so a trailing newline is fine.
+A bearer token together with `--basic-auth-user` is an error, also when the token comes from `RRDLIFT_BEARER_TOKEN`.
+`RRDLIFT_BASIC_AUTH_PASSWORD` is read only when `--basic-auth-user` is given.
+`--org-id` works with both schemes.
+A missing or wrong credential fails with the backend's HTTP 401 or 403 in the message.
+rrdlift never prints the response body of a 401 or 403, because a proxy may echo the credentials in it.
+`backfill` pauses with exit 2 on a 401 or 403, so a rerun with fixed credentials resumes where it stopped.
+Credentials travel in plain text over `http://` URLs; use `https://` for any backend outside the local host.
+
+Grafana Cloud uses basic auth: the user is the Prometheus instance ID and the password an access policy token.
+Take the host from the stack's Prometheus details page:
+
+```
+rrdlift preflight --rrd-dir /opt/opennms/share/rrd \
+  --basic-auth-user 123456 --basic-auth-password-file ~/.grafana-cloud-token \
+  --write-url https://<prometheus-host>/api/prom/push --read-url https://<prometheus-host>/api/prom
+```
+
 A Prometheus out-of-order window of a year raises memory use and compaction load while the backfill runs.
 Use a moderate `--rate`, or prefer VictoriaMetrics or Mimir for very large repositories.
 
@@ -107,7 +135,7 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    `not-migrated.txt` lists every data source or file that will not be written, with its class and the reason.
 
    `plan`, `backfill` and `snapshot-labels` exit 1 when `--opennms-home` is not a directory.
-   Only `plan` has `--opennms-url` and the password options.
+   Only `plan` has `--opennms-url` and the OpenNMS password options.
    `plan` also exits 1 when the URL does not answer the OpenNMS REST API, or when the password is blank.
    The password comes from `--opennms-password-file` or `RRDLIFT_OPENNMS_PASSWORD`, never from the command line.
 6. Backfill; rerun the same command to resume after an interruption:
@@ -137,7 +165,7 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    Remote write cannot delete, so the series under the old labels remain in the backend.
    Checkpoint lines written by rrdlift 0.1 carry no label hash, so backfill never rewrites those files.
    Delete `state/` to force a rewrite.
-   Exit code 2 means paused because the backend was unavailable.
+   Exit code 2 means paused because the backend was unavailable or rejected the credentials (HTTP 401 or 403).
    Every command exits 64 on invalid options.
 7. Verify:
    ```
