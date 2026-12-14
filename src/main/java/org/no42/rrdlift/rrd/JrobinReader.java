@@ -17,11 +17,16 @@ import org.jrobin.core.RrdException;
 /** Reads JRobin files with JRobin itself, read-only. */
 public final class JrobinReader {
 
-    // JRobin 1.6 on-disk sizes in bytes. Strings are 20 UTF-16 chars, numbers big-endian.
-    private static final int HEADER_BYTES = 64; // signature, step, dsCount at 48, arcCount at 52, lastUpdate
+    // JRobin 1.6 on-disk layout in bytes. Strings are 20 UTF-16 chars, numbers big-endian.
+    // Header: signature, step, dsCount, arcCount, lastUpdate.
+    private static final int HEADER_BYTES = 64;
+    private static final int DS_COUNT_AT = 48;
+    private static final int ARC_COUNT_AT = 52;
     private static final int DS_BYTES = 128;
-    private static final int ARCHIVE_BYTES = 56; // consolFun, xff, steps, rows; then per data source:
-    private static final int ARCHIVE_DS_BYTES = 20; // ArcState and the robin pointer, before rows * 8 values
+    // Archive: consolFun, xff, steps, rows, then per data source an ArcState and a robin pointer,
+    // then rows * 8 bytes of values per data source.
+    private static final int ARCHIVE_BYTES = 56;
+    private static final int ARCHIVE_DS_BYTES = 20;
 
     private JrobinReader() {}
 
@@ -74,14 +79,15 @@ public final class JrobinReader {
         if (head.length < HEADER_BYTES) {
             throw countsDoNotFit(file);
         }
-        int ds = ByteBuffer.wrap(head).getInt(48);
-        int arc = ByteBuffer.wrap(head).getInt(52);
+        ByteBuffer header = ByteBuffer.wrap(head);
+        int ds = header.getInt(DS_COUNT_AT);
+        int arc = header.getInt(ARC_COUNT_AT);
         // Without data sources the row arrays take no file bytes, so nothing would bound the row count.
         if (ds < 1 || arc < 0) {
             throw countsDoNotFit(file);
         }
         long perArchive = ARCHIVE_BYTES + (long) ds * ARCHIVE_DS_BYTES;
-        fit(file, size, HEADER_BYTES + (long) ds * DS_BYTES, arc, perArchive);
+        requireFits(file, size, HEADER_BYTES + (long) ds * DS_BYTES, arc, perArchive);
     }
 
     /** Rejects row counts the file cannot hold, before this reader allocates {@code rows x dsCount} arrays. */
@@ -94,10 +100,10 @@ public final class JrobinReader {
             }
             rows += n;
         }
-        fit(file, size, 0, rows, (long) dsCount * Double.BYTES);
+        requireFits(file, size, 0, rows, (long) dsCount * Double.BYTES);
     }
 
-    private static void fit(Path file, long size, long fixed, long count, long each) throws IOException {
+    private static void requireFits(Path file, long size, long fixed, long count, long each) throws IOException {
         try {
             if (Math.addExact(fixed, Math.multiplyExact(count, each)) > size) {
                 throw countsDoNotFit(file);

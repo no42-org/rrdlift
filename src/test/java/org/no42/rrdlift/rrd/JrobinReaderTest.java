@@ -94,16 +94,17 @@ class JrobinReaderTest {
     @Test
     void rejectsZeroOrHugeOrNegativeCounts(@TempDir Path tmp) throws Exception {
         Path valid = create(tmp);
-        for (int offset : new int[] {48, 52}) {
-            for (int count : new int[] {0, Integer.MAX_VALUE, -1}) {
-                if (offset == 52 && count == 0) {
-                    continue; // no archives allocates nothing
-                }
-                Path file = patchInt(valid, offset, count);
-                assertThatThrownBy(() -> JrobinReader.read(file)).as("count %d at %d", count, offset)
-                        .isInstanceOf(IOException.class)
-                        .hasMessageContaining("header counts do not fit the file size");
-            }
+        int dsCount = 48;
+        int arcCount = 52; // zero archives allocates nothing, so it stays allowed
+        int[][] cases = {
+            {dsCount, 0}, {dsCount, Integer.MAX_VALUE}, {dsCount, -1},
+            {arcCount, Integer.MAX_VALUE}, {arcCount, -1},
+        };
+        for (int[] c : cases) {
+            Path file = patchInt(valid, c[0], c[1]);
+            assertThatThrownBy(() -> JrobinReader.read(file)).as("count %d at %d", c[1], c[0])
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("header counts do not fit the file size");
         }
     }
 
