@@ -42,7 +42,9 @@ public final class Planner {
     public static Plan plan(Path rrdDir, RrdOpener opener, LabelIndex live, LabelIndex opennms, PlanOptions options)
             throws IOException {
         LabelResolver resolver = new LabelResolver(options.config(), live, options.rest());
-        WalkResult walk = RepositoryWalker.walk(rrdDir);
+        // backfill and verify open the plan's paths from whatever directory they run in
+        Path root = rrdDir.toAbsolutePath().normalize();
+        WalkResult walk = RepositoryWalker.walk(root);
         List<PlanEntry> entries = new ArrayList<>();
         List<Orphan> orphans = new ArrayList<>();
         long oldest = Long.MAX_VALUE;
@@ -126,7 +128,7 @@ public final class Planner {
             }
             entries.add(e);
         }
-        return new Plan(rrdDir.toString(), System.currentTimeMillis() / 1000,
+        return new Plan(root.toString(), System.currentTimeMillis() / 1000,
                 oldest == Long.MAX_VALUE ? 0 : oldest, List.copyOf(entries));
     }
 

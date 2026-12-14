@@ -127,6 +127,19 @@ class PlannerTest {
     }
 
     @Test
+    void relativeRrdDirYieldsAbsolutePaths(@TempDir Path tmp) throws Exception {
+        Path repo = TestRepos.create(tmp);
+        Path relative = Path.of(".").resolve(Path.of("").toAbsolutePath().relativize(repo.toAbsolutePath()));
+
+        Plan plan = Planner.plan(relative, OPENER, live(), null, false);
+
+        Path root = repo.toAbsolutePath().normalize();
+        assertThat(Path.of(plan.rrdDir())).isEqualTo(root);
+        assertThat(plan.entries()).isNotEmpty()
+                .allSatisfy(e -> assertThat(Path.of(e.file())).isAbsolute().startsWith(root));
+    }
+
+    @Test
     void roundTripsThroughJson(@TempDir Path tmp) throws Exception {
         Plan plan = Planner.plan(TestRepos.create(tmp.resolve("rrd")), OPENER, live(), null, false);
         Path file = tmp.resolve("plan.json");
