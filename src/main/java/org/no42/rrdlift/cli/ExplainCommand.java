@@ -5,11 +5,12 @@
 package org.no42.rrdlift.cli;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
-import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.plan.PlanEntry;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -31,8 +32,15 @@ public final class ExplainCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         try {
-            List<PlanEntry> hits = Plan.load(plan).entries().stream()
-                    .filter(e -> resourceId.equals(e.resourceId()) && (ds == null || ds.equals(e.dsName()))).toList();
+            List<PlanEntry> hits = new ArrayList<>();
+            PlanFile.open(plan).forEach(group -> {
+                for (PlanEntry e : group.entries()) {
+                    if (resourceId.equals(e.resourceId()) && (ds == null || ds.equals(e.dsName()))) {
+                        hits.add(e);
+                    }
+                }
+                return true;
+            });
             if (hits.isEmpty()) {
                 System.err.println("explain: " + resourceId + " is not in the plan");
                 return 1;
