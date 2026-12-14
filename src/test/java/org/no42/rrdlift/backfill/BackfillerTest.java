@@ -199,6 +199,21 @@ class BackfillerTest {
     }
 
     @Test
+    void exhaustedRetriesChargeEveryAttempt() throws Exception {
+        // Same clock trick as above. Both attempts at the first full 100-sample batch fail, so backfill pauses.
+        AtomicLong clock = new AtomicLong();
+        RateLimiter limiter = new RateLimiter(1e9, clock::get, clock::addAndGet);
+        backend.failNextWrites(2, 503);
+        Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
+                limiter, 1, 100, 1, n -> { }, QUIET);
+
+        assertThat(b.run(plan, false).paused()).isTrue();
+        limiter.acquire(0);
+
+        assertThat(clock.get()).isEqualTo(200);
+    }
+
+    @Test
     void plannedDataSourceMissingFromFileFailsTheFile() throws Exception {
         PlanEntry icmp = plan.entries().stream().filter(e -> "icmp".equals(e.dsName())).findFirst().orElseThrow();
         List<PlanEntry> entries = new ArrayList<>(plan.entries());

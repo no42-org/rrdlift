@@ -59,7 +59,7 @@ public final class PlanCommand implements Callable<Integer> {
     @Mixin
     ReaderOptions readerOptions;
 
-    @Option(names = "--rate", defaultValue = "20000", description = "Samples per second, for the duration estimate")
+    @Option(names = "--rate", defaultValue = "20000", description = "Samples per second, for the duration estimate, which assumes no retries")
     long rate;
 
     @Option(names = "--out", defaultValue = "plan.json")

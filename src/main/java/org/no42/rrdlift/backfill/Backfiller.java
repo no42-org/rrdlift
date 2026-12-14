@@ -212,7 +212,7 @@ public final class Backfiller {
 
     /**
      * Returns the attempt number that succeeded. Throws WriteException for permanent errors.
-     * Charges the rate limiter for every attempt, because each one reaches the backend.
+     * Charges the rate limiter for every attempt, so retries count against {@code --rate}.
      */
     private int send(List<TimeSeries> batch, int samples) throws WriteException, PauseException, InterruptedException {
         IOException last = null;

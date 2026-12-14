@@ -113,7 +113,7 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    ```
    rrdlift backfill --plan plan.json --write-url http://prometheus:9090/api/v1/write --read-url http://prometheus:9090 --opennms-home /opt/opennms --rate 20000
    ```
-   `--rate` counts every request, so a batch resent after a 429, 5xx or network error is charged again.
+   `--rate` counts the samples of every request, so a batch resent after a 429, 5xx or network error is charged again.
    Before each pass backfill re-reads a sample of live series (`--canary`, default 50) and checks the meta-tag config.
    It stops with exit 1 when either changed since the snapshot.
    It also stops when a live series appeared for a planned orphan.
