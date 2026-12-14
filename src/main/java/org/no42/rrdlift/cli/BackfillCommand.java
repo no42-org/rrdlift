@@ -35,7 +35,7 @@ public final class BackfillCommand implements Callable<Integer> {
     @Mixin
     ReaderOptions readerOptions;
 
-    @Option(names = "--rate", defaultValue = "20000", description = "Samples per second (0 = unlimited)")
+    @Option(names = "--rate", defaultValue = "20000", description = "Samples per second, retries included (0 = unlimited)")
     double rate;
 
     @Option(names = "--threads", defaultValue = "4")

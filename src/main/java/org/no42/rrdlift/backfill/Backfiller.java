@@ -212,9 +212,10 @@ public final class Backfiller {
 
     /** Returns the attempt number that succeeded. Throws WriteException for permanent errors. */
     private int send(List<TimeSeries> batch, int samples) throws WriteException, PauseException, InterruptedException {
-        limiter.acquire(samples);
         IOException last = null;
         for (int attempt = 1; attempt <= maxRetries + 1; attempt++) {
+            // Every attempt reaches the backend, so retries count against --rate too.
+            limiter.acquire(samples);
             try {
                 client.write(batch);
                 return attempt;
