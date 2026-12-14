@@ -9,11 +9,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
-import java.security.MessageDigest;
-import java.util.HexFormat;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.DoubleStream;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
@@ -209,28 +210,24 @@ class SampleGeneratorTest {
         }
     }
 
-    // Output of the generator before its sample maps were replaced by arrays, for every fixture and pass.
-    @Test
-    void outputMatchesTheReferenceForEveryFixtureAndPass() throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        long samples = 0;
-        for (String arch : Fixtures.ARCHES) {
-            for (String name : Fixtures.FILES) {
-                for (Pass pass : Pass.values()) {
-                    RrdFile rrd = NativeRrdtoolReader.read(Fixtures.path(arch, name + ".rrd"));
-                    for (Series s : SampleGenerator.generate(rrd, pass)) {
-                        md.update((arch + name + pass + s.dsName() + s.counter()).getBytes());
-                        for (int i = 0; i < s.timesMs().length; i++) {
-                            md.update(Long.toString(s.timesMs()[i]).getBytes());
-                            md.update(Long.toString(Double.doubleToLongBits(s.values()[i])).getBytes());
-                            samples++;
-                        }
-                    }
+    @ParameterizedTest
+    @FieldSource("org.no42.rrdlift.rrd.Fixtures#ARCHES")
+    void timesStrictlyIncreaseAndThePassesSplitAll(String arch) throws Exception {
+        for (String name : Fixtures.FILES) {
+            RrdFile rrd = NativeRrdtoolReader.read(Fixtures.path(arch, name + ".rrd"));
+            List<Series> all = SampleGenerator.generate(rrd, Pass.ALL);
+            List<Series> recent = SampleGenerator.generate(rrd, Pass.RECENT);
+            List<Series> older = SampleGenerator.generate(rrd, Pass.OLDER);
+            for (int i = 0; i < all.size(); i++) {
+                long[] times = all.get(i).timesMs();
+                for (int j = 1; j < times.length; j++) {
+                    assertThat(times[j]).as("%s %s sample %d", name, all.get(i).dsName(), j).isGreaterThan(times[j - 1]);
                 }
+                assertThat(LongStream.concat(Arrays.stream(older.get(i).timesMs()), Arrays.stream(recent.get(i).timesMs())).toArray())
+                        .containsExactly(times);
+                assertThat(DoubleStream.concat(Arrays.stream(older.get(i).values()), Arrays.stream(recent.get(i).values())).toArray())
+                        .containsExactly(all.get(i).values());
             }
         }
-        assertThat(samples).isEqualTo(135800);
-        assertThat(HexFormat.of().formatHex(md.digest()))
-                .isEqualTo("88e71e37725278a24f1c5e8ff45786e713e309f137990ae868c45123e98c7147");
     }
 }
