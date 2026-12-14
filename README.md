@@ -186,6 +186,29 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    Review `not-migrated.txt` before archiving or deleting `share/rrd`, because nothing listed there is in the backend.
    Until then `share/rrd` is your rollback path.
 
+## Sizing
+
+`plan`, `backfill` and `verify` hold the whole plan in memory, so the heap grows with the number of RRD files.
+Set `backfill` and `verify` to about four times the size of `plan.json`, and at least `1g`.
+Before `plan.json` exists, size `plan` from the table.
+
+Peak heap after garbage collection, measured with 8 data sources per file and a year of history:
+
+| RRD files | `snapshot-labels` | `plan` | `backfill` | `verify` | `-Xmx` |
+|---|---|---|---|---|---|
+| 10,000 | 57 MiB | 225 MiB | 383 MiB | 310 MiB | `1g` |
+| 100,000 | 1.4 GiB | 2.3 GiB | 2.9 GiB | 3.0 GiB | `4g` |
+| 1,000,000 | 13.5 GiB | 22.1 GiB | 28.3 GiB | 29.0 GiB | `36g` |
+
+The process needs about 2 GiB of memory beyond `-Xmx`.
+Without `-Xmx` the JVM takes a quarter of the RAM or of the container memory limit.
+Pass the heap to the jar as `java -Xmx36g -jar rrdlift_*.jar` and to the container as `docker run -e JAVA_TOOL_OPTIONS=-Xmx36g`.
+
+`--threads 16 --batch-samples 10000` backfilled 10,000 files in 2 min 53 s, against 4 min 31 s with the defaults of 4 threads and 2000 samples.
+At a million files the backend set the pace.
+VictoriaMetrics used about 10 cores to index a year of history per day while rrdlift used one.
+`plan` time grows faster than the file count: 48 s for 10,000 files, 11 min for 100,000 and 1 h 52 min for 1,000,000.
+
 ## Explaining one series
 
 `rrdlift explain` prints the class, the labels and the source of each label for one resource.
