@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -150,6 +151,34 @@ class NativeRrdtoolReaderTest {
         int firstRowCnt = (int) (128 + ds * 120 + 24); // header, ds defs, cf_nam[20] + 4 padding
         for (long rows : new long[] {Integer.MAX_VALUE, 1L << 40, -5}) {
             Path file = patchLong(tmp, "grp.rrd", firstRowCnt, rows);
+            assertThatThrownBy(() -> NativeRrdtoolReader.read(file)).as("row count %d", rows)
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("header counts do not fit the file size");
+        }
+    }
+
+    /** Header, one RRA definition, live head and rra_ptr; no data source and no row bytes. */
+    static Path zeroDataSources(Path tmp, long rowCount) throws IOException {
+        ByteBuffer b = ByteBuffer.allocate(128 + 120 + 16 + 8).order(ByteOrder.LITTLE_ENDIAN);
+        b.put(0, "RRD\0".getBytes(StandardCharsets.US_ASCII));
+        b.put(4, "0003\0".getBytes(StandardCharsets.US_ASCII));
+        b.putDouble(16, NativeRrdtoolReader.FLOAT_COOKIE);
+        b.putLong(24, 0); // ds_cnt
+        b.putLong(32, 1); // rra_cnt
+        b.putLong(40, 300); // pdp_step
+        b.put(128, "AVERAGE".getBytes(StandardCharsets.US_ASCII));
+        b.putLong(152, rowCount);
+        b.putLong(160, 1); // pdp_cnt
+        Path out = tmp.resolve("zero-ds-" + rowCount + ".rrd");
+        Files.write(out, b.array());
+        return out;
+    }
+
+    @Test
+    void rejectsZeroDataSourcesWithoutAllocatingRows(@TempDir Path tmp) throws IOException {
+        // Without data sources the rows take no file bytes, so the file size cannot bound the row count.
+        for (long rows : new long[] {0, 1_000_000, Integer.MAX_VALUE}) {
+            Path file = zeroDataSources(tmp, rows);
             assertThatThrownBy(() -> NativeRrdtoolReader.read(file)).as("row count %d", rows)
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("header counts do not fit the file size");
