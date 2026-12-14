@@ -5,6 +5,7 @@
 package org.no42.rrdlift.backfill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.PrintStream;
@@ -16,6 +17,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Duration;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -27,7 +29,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.EntryClass;
 import org.no42.rrdlift.plan.PlanEntry;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.plan.Planner;
 import org.no42.rrdlift.prom.FakeBackend;
 import org.no42.rrdlift.prom.PromClient;
@@ -76,7 +80,7 @@ class BackfillerTest {
 
     @Test
     void writesEverySampleExactlyOnceAcrossPassesAndBatches() throws Exception {
-        Backfiller.Outcome outcome = backfiller(100, 0).run(plan, false);
+        Backfiller.Outcome outcome = backfiller(100, 0).run(PlanFile.of(plan), false);
 
         assertThat(outcome.paused()).isFalse();
         assertThat(outcome.failed()).isZero();
@@ -94,7 +98,7 @@ class BackfillerTest {
         cp.append(new Checkpoint.Entry(icmp, "RECENT", Checkpoint.Status.DONE, 0, 1, null));
         cp.append(new Checkpoint.Entry(icmp, "OLDER", Checkpoint.Status.DONE, 0, 1, null));
 
-        backfiller(2000, 0).run(plan, false);
+        backfiller(2000, 0).run(PlanFile.of(plan), false);
 
         assertThat(backend.data().keySet()).noneMatch(l -> "icmp".equals(l.get("__name__")));
     }
@@ -102,12 +106,12 @@ class BackfillerTest {
     @Test
     void pausesWhenBackendStaysDownAndResumesTheInterruptedFile() throws Exception {
         backend.failNextWrites(3, 503);
-        Backfiller.Outcome first = backfiller(2000, 1).run(plan, false);
+        Backfiller.Outcome first = backfiller(2000, 1).run(PlanFile.of(plan), false);
         assertThat(first.paused()).isTrue();
         assertThat(first.pauseReason()).contains("503");
         assertThat(new Checkpoint(tmp).load("RECENT")).isEmpty();
 
-        Backfiller.Outcome second = backfiller(2000, 1).run(plan, false);
+        Backfiller.Outcome second = backfiller(2000, 1).run(PlanFile.of(plan), false);
         assertThat(second.paused()).isFalse();
         assertEverySampleStored();
         assertThat(new Checkpoint(tmp).load("RECENT").values())
@@ -119,7 +123,7 @@ class BackfillerTest {
     @ValueSource(ints = {401, 403})
     void rejectedCredentialsPauseAtOnceInsteadOfFailingEveryFile(int status) throws Exception {
         backend.requireHeader("Authorization", "Bearer t0k", status);
-        Backfiller.Outcome outcome = backfiller(2000, 3).run(plan, false);
+        Backfiller.Outcome outcome = backfiller(2000, 3).run(PlanFile.of(plan), false);
         assertThat(outcome.paused()).isTrue();
         assertThat(outcome.pauseReason()).contains("HTTP " + status).contains("credentials")
                 .doesNotContain("unauthorized");
@@ -133,14 +137,14 @@ class BackfillerTest {
         long lastUpdate = NativeRrdtoolReader.read(Fixtures.path("aarch64", "grp.rrd")).lastUpdate();
         backend.rejectOlderThanMs((lastUpdate - 30 * 86400L) * 1000);
 
-        Backfiller.Outcome outcome = backfiller(2000, 0).run(plan, false);
+        Backfiller.Outcome outcome = backfiller(2000, 0).run(PlanFile.of(plan), false);
         assertThat(outcome.paused()).isFalse();
         assertThat(outcome.failed()).isPositive();
         Map<String, Checkpoint.Entry> older = new Checkpoint(tmp).load("OLDER");
         assertThat(older.values()).anyMatch(e -> e.status() == Checkpoint.Status.FAILED && e.error().contains("400"));
 
         backend.rejectOlderThanMs(Long.MIN_VALUE);
-        Backfiller.Outcome retry = backfiller(2000, 0).run(plan, true);
+        Backfiller.Outcome retry = backfiller(2000, 0).run(PlanFile.of(plan), true);
         assertThat(retry.failed()).isZero();
         assertEverySampleStored();
     }
@@ -153,7 +157,7 @@ class BackfillerTest {
             raf.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(-1L).array());
         }
 
-        Backfiller.Outcome outcome = backfiller(2000, 0).run(plan, false);
+        Backfiller.Outcome outcome = backfiller(2000, 0).run(PlanFile.of(plan), false);
 
         assertThat(outcome.paused()).isFalse();
         Map<String, Checkpoint.Entry> recent = new Checkpoint(tmp).load("RECENT");
@@ -172,7 +176,7 @@ class BackfillerTest {
         Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(stateDir),
                 new RateLimiter(0), 1, 2000, 0, n -> { }, QUIET);
 
-        assertThatThrownBy(() -> b.run(plan, false))
+        assertThatThrownBy(() -> b.run(PlanFile.of(plan), false))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("backfill aborted");
 
@@ -187,7 +191,7 @@ class BackfillerTest {
         Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
                 new RateLimiter(0), 1, 2000, 70, sleeps::add, QUIET);
 
-        assertThat(b.run(plan, false).paused()).isTrue();
+        assertThat(b.run(PlanFile.of(plan), false).paused()).isTrue();
 
         assertThat(sleeps).hasSize(70);
         assertThat(sleeps.subList(0, 8).stream().map(n -> n / 1_000_000_000L))
@@ -207,7 +211,7 @@ class BackfillerTest {
         Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
                 limiter, 1, 100, 1, n -> { }, QUIET);
 
-        assertThat(b.run(plan, false).paused()).isFalse();
+        assertThat(b.run(PlanFile.of(plan), false).paused()).isFalse();
         limiter.acquire(0);
 
         assertThat(clock.get()).isEqualTo(expectedSamples() + 100);
@@ -222,7 +226,7 @@ class BackfillerTest {
         Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
                 limiter, 1, 100, 1, n -> { }, QUIET);
 
-        assertThat(b.run(plan, false).paused()).isTrue();
+        assertThat(b.run(PlanFile.of(plan), false).paused()).isTrue();
         limiter.acquire(0);
 
         assertThat(clock.get()).isEqualTo(200);
@@ -236,7 +240,7 @@ class BackfillerTest {
                 icmp.entryClass(), icmp.labels(), icmp.samples(), icmp.note()));
         Plan changed = new Plan(plan.rrdDir(), plan.createdAt(), plan.oldestSampleSec(), entries);
 
-        Backfiller.Outcome outcome = backfiller(2000, 0).run(changed, false);
+        Backfiller.Outcome outcome = backfiller(2000, 0).run(PlanFile.of(changed), false);
 
         assertThat(outcome.failed()).isPositive();
         for (String pass : List.of("RECENT", "OLDER")) {
@@ -261,11 +265,11 @@ class BackfillerTest {
 
     @Test
     void rewritesOnlyFilesWhoseLabelsChanged() throws Exception {
-        backfiller(2000, 0).run(plan, false);
+        backfiller(2000, 0).run(PlanFile.of(plan), false);
         Plan changed = relabel(plan, "icmp", "node", "renamed");
         java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
         new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp), new RateLimiter(0),
-                1, 2000, 0, n -> { }, new PrintStream(captured, true)).run(changed, false);
+                1, 2000, 0, n -> { }, new PrintStream(captured, true)).run(PlanFile.of(changed), false);
         assertThat(captured.toString()).contains(
                 "1 files rewritten because their planned labels changed; series under the old labels remain in the backend");
 
@@ -275,5 +279,40 @@ class BackfillerTest {
         assertThat(recent).filteredOn(l -> l.contains(icmp.file())).hasSize(2);
         String grpFile = plan.entries().stream().filter(e -> "ifSpeed".equals(e.dsName())).findFirst().orElseThrow().file();
         assertThat(recent).filteredOn(l -> l.contains(grpFile)).hasSize(1);
+    }
+
+    @Test
+    void emptyPlanFinishes() throws Exception {
+        Plan skippedOnly = new Plan("rrd", 1, 0,
+                List.of(new PlanEntry("a.rrd", "r", null, null, EntryClass.SKIPPED, null, 0, "not an RRD file")));
+
+        Backfiller.Outcome outcome = backfiller(2000, 0).run(PlanFile.of(skippedOnly), false);
+
+        assertThat(outcome).isEqualTo(new Backfiller.Outcome(false, 0, 0, 0, null));
+    }
+
+    @Test
+    void failureInsideAWorkerAbortsWithoutHanging() throws Exception {
+        Plan broken = relabel(plan, "icmp", "node", null);
+        Backfiller b = new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp),
+                new RateLimiter(0), 2, 2000, 0, n -> { }, QUIET);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> assertThatThrownBy(
+                () -> b.run(PlanFile.of(broken), false)).isInstanceOf(IOException.class)
+                .hasMessageContaining("backfill aborted"));
+    }
+
+    @Test
+    void rewrittenLineFollowsThePass() throws Exception {
+        backfiller(2000, 0).run(PlanFile.of(plan), false);
+        Plan changed = relabel(plan, "icmp", "node", "renamed");
+        backend.failNextWrites(1, 400);
+        java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+        new Backfiller(new PromClient(backend.writeUrl(), null, null), OPENER, new Checkpoint(tmp), new RateLimiter(0),
+                1, 2000, 0, n -> { }, new PrintStream(captured, true)).run(PlanFile.of(changed), false);
+
+        String log = captured.toString();
+        assertThat(log.indexOf("files rewritten")).isGreaterThan(log.indexOf("backfill: FAILED"))
+                .isLessThan(log.indexOf("backfill: pass RECENT:"));
     }
 }

@@ -49,7 +49,7 @@ class VerifierTest {
         client = new PromClient(backend.writeUrl(), backend.readUrl(), null);
         plan = Planner.plan(TestRepos.create(tmp.resolve("rrd")), OPENER, new LabelIndex(), null, false);
         new Backfiller(client, OPENER, new Checkpoint(tmp), new RateLimiter(0), 2, 2000, 0, n -> { },
-                new PrintStream(PrintStream.nullOutputStream())).run(plan, false);
+                new PrintStream(PrintStream.nullOutputStream())).run(PlanFile.of(plan), false);
     }
 
     @AfterEach

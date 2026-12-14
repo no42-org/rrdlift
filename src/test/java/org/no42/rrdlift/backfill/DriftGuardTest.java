@@ -189,7 +189,7 @@ class DriftGuardTest {
         b.setPassGuard(pass -> {
             throw new DriftGuard.DriftException("drift");
         });
-        assertThatThrownBy(() -> b.run(p, false)).isInstanceOf(DriftGuard.DriftException.class);
+        assertThatThrownBy(() -> b.run(PlanFile.of(p), false)).isInstanceOf(DriftGuard.DriftException.class);
         assertThat(backend.writeCount()).isZero();
     }
 

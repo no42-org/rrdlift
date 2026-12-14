@@ -12,7 +12,6 @@ import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.backfill.DriftGuard;
 import org.no42.rrdlift.backfill.RateLimiter;
 import org.no42.rrdlift.opennms.MetaTagConfig;
-import org.no42.rrdlift.plan.Plan;
 import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.prom.PromClient;
 import org.no42.rrdlift.verify.Verifier;
@@ -93,10 +92,10 @@ public final class BackfillCommand implements Callable<Integer> {
             PromClient client = connection.client();
             Backfiller backfiller = new Backfiller(client, readerOptions.opener(), checkpoint,
                     new RateLimiter(rate), threads, batchSamples, maxRetries, TimeUnit.NANOSECONDS::sleep, System.out);
-            Plan p = Plan.load(plan);
+            PlanFile p = PlanFile.open(plan);
             DriftGuard.checkConfig(p.snapshot(), opennmsHome == null ? null : MetaTagConfig.load(opennmsHome),
                     skipConfigCheck);
-            DriftGuard guard = new DriftGuard(PlanFile.of(p), client, canary, 1);
+            DriftGuard guard = new DriftGuard(p, client, canary, 1);
             backfiller.setPassGuard(pass -> guard.checkLive(System.currentTimeMillis() / 1000));
             Backfiller.Outcome o = backfiller.run(p, retryFailed);
             if (o.paused()) {
@@ -104,7 +103,7 @@ public final class BackfillCommand implements Callable<Integer> {
                         + "PAUSED (rerun the same command to resume)%n", o.done(), o.failed(), o.samples());
                 return 2;
             }
-            Verifier.Completeness c = Verifier.completeness(PlanFile.of(p), checkpoint);
+            Verifier.Completeness c = Verifier.completeness(p, checkpoint);
             System.out.printf("backfill: %d of %d files done in both passes, %d failed, %d samples written this run%n",
                     c.writableFiles() - c.notDone(), c.writableFiles(), c.failed(), o.samples());
             if (c.failed() > 0) {
