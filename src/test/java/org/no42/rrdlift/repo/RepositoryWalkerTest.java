@@ -159,6 +159,17 @@ class RepositoryWalkerTest {
     }
 
     @Test
+    void skipsSymlinkFromOneRootToAnother(@TempDir Path tmp) throws Exception {
+        Path alias = TestRepos.create(tmp).resolve("response/snmp-alias");
+        Assumptions.assumeTrue(symlink(alias, Path.of("../snmp")), "symlinks not supported");
+
+        WalkResult result = RepositoryWalker.walk(tmp);
+        assertThat(result.items()).hasSize(3);
+        assertThat(result.skipped()).containsExactly(
+                new WalkResult.Skipped(alias, "symlink to snmp, planned there"));
+    }
+
+    @Test
     void walksSymlinkedRoot(@TempDir Path tmp) throws Exception {
         Path real = TestRepos.create(tmp.resolve("real"));
         Path rrd = Files.createDirectories(tmp.resolve("rrd"));

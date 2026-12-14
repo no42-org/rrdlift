@@ -165,7 +165,8 @@ public final class RepositoryWalker {
     private static String pathInRoots(Path realPath, Map<String, Path> realRoots) {
         for (Map.Entry<String, Path> root : realRoots.entrySet()) {
             if (realPath.startsWith(root.getValue())) {
-                return root.getKey() + "/" + relative(root.getValue(), realPath);
+                String below = relative(root.getValue(), realPath);
+                return below.isEmpty() ? root.getKey() : root.getKey() + "/" + below;
             }
         }
         return null;
