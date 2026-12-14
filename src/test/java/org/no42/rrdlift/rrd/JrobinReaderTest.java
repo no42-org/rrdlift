@@ -5,7 +5,11 @@
 package org.no42.rrdlift.rrd;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.jrobin.core.RrdDb;
 import org.jrobin.core.RrdDef;
@@ -61,5 +65,54 @@ class JrobinReaderTest {
         assertThat(avg.rows()[9][0]).isBetween(19.0, 20.0);
         assertThat(avg.rows()[9][1]).isEqualTo(1.0);
         assertThat(rrd.archives().get(1).cf()).isEqualTo("MAX");
+    }
+
+    /** JRobin 1.6 writes big-endian; dsCount and arcCount sit at 48 and 52, after the signature and step. */
+    static Path patchInt(Path file, int offset, int value) throws IOException {
+        byte[] bytes = Files.readAllBytes(file);
+        ByteBuffer.wrap(bytes).putInt(offset, value);
+        Path out = file.resolveSibling("patched-" + offset + "-" + value + ".jrb");
+        Files.write(out, bytes);
+        return out;
+    }
+
+    @Test
+    void rejectsHugeRowCountWithoutAllocating(@TempDir Path tmp) throws Exception {
+        Path valid = create(tmp);
+        // JRobin places each archive after the previous one's rows, so a bigger row count in an earlier
+        // archive pushes the next past the end of the file and JRobin fails on its own. Only the last
+        // archive's row count reaches the reader unchecked.
+        int lastRows = 64 + 2 * 128 + (56 + 2 * (20 + 10 * 8)) + 52;
+        for (int rows : new int[] {1_000_000, Integer.MAX_VALUE, -1}) {
+            Path file = patchInt(valid, lastRows, rows);
+            assertThatThrownBy(() -> JrobinReader.read(file)).as("row count %d", rows)
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("header counts do not fit the file size");
+        }
+    }
+
+    @Test
+    void rejectsZeroOrHugeOrNegativeCounts(@TempDir Path tmp) throws Exception {
+        Path valid = create(tmp);
+        for (int offset : new int[] {48, 52}) {
+            for (int count : new int[] {0, Integer.MAX_VALUE, -1}) {
+                if (offset == 52 && count == 0) {
+                    continue; // no archives allocates nothing
+                }
+                Path file = patchInt(valid, offset, count);
+                assertThatThrownBy(() -> JrobinReader.read(file)).as("count %d at %d", count, offset)
+                        .isInstanceOf(IOException.class)
+                        .hasMessageContaining("header counts do not fit the file size");
+            }
+        }
+    }
+
+    @Test
+    void rejectsFileShorterThanHeader(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("short.jrb");
+        Files.write(file, new byte[10]);
+        assertThatThrownBy(() -> JrobinReader.read(file))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("header counts do not fit the file size");
     }
 }
