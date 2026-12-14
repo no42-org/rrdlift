@@ -133,6 +133,20 @@ class ConnectionTest {
     }
 
     @Test
+    void invalidUserIsNotBlamedOnThePasswordSource() throws Exception {
+        assertThatThrownBy(parse("--basic-auth-user", "a:b", "--basic-auth-password-file", file(SECRET))::client)
+                .isInstanceOf(IOException.class)
+                .hasMessageStartingWith("basic auth user must not contain ':'");
+    }
+
+    @Test
+    void nonUtf8FileNamesThePath() throws Exception {
+        Path f = tmp.resolve("latin1");
+        Files.write(f, new byte[] {'a', (byte) 0xff, 'b'});
+        assertFails(parse("--bearer-token-file", f.toString()), f.toString());
+    }
+
+    @Test
     void missingFileNamesThePath() {
         String missing = tmp.resolve("missing").toString();
         assertFails(parse("--bearer-token-file", missing), missing);

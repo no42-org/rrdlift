@@ -6,6 +6,7 @@ package org.no42.rrdlift.cli;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
@@ -69,7 +70,11 @@ public final class Connection {
     /** The file's stripped content, else the environment variable, else null. */
     private Secret secret(Path file, String option, String variable) throws IOException {
         if (file != null) {
-            return new Secret(Files.readString(file).strip(), option + " " + file);
+            try {
+                return new Secret(Files.readString(file).strip(), option + " " + file);
+            } catch (CharacterCodingException e) {
+                throw new IOException(option + " " + file + " is not UTF-8 text", e);
+            }
         }
         String value = env.apply(variable);
         return value == null ? null : new Secret(value, variable);
@@ -79,7 +84,7 @@ public final class Connection {
         try {
             return factory.get();
         } catch (IllegalArgumentException e) {
-            throw new IOException(secret.source() + ": " + e.getMessage(), e);
+            throw new IOException(e.getMessage() + " (secret from " + secret.source() + ")", e);
         }
     }
 }
