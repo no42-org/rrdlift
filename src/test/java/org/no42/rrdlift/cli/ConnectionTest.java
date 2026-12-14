@@ -4,6 +4,7 @@
  */
 package org.no42.rrdlift.cli;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -16,7 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.no42.rrdlift.prom.FakeBackend;
 import org.no42.rrdlift.prom.Selectors;
+import org.no42.rrdlift.Main;
 import picocli.CommandLine;
+import picocli.CommandLine.Model.OptionSpec;
 
 class ConnectionTest {
 
@@ -133,6 +136,23 @@ class ConnectionTest {
     void missingFileNamesThePath() {
         String missing = tmp.resolve("missing").toString();
         assertFails(parse("--bearer-token-file", missing), missing);
+    }
+
+    @Test
+    void everyBackendCommandTakesCredentialsAndNoneTakesASecretValue() {
+        CommandLine main = new CommandLine(new Main());
+        for (String name : new String[] {"preflight", "snapshot-labels", "backfill", "verify"}) {
+            CommandLine sub = main.getSubcommands().get(name);
+            assertThat(sub.getCommandSpec().findOption("--bearer-token-file")).as(name).isNotNull();
+            assertThat(sub.getCommandSpec().findOption("--basic-auth-password-file")).as(name).isNotNull();
+        }
+        for (CommandLine sub : main.getSubcommands().values()) {
+            for (OptionSpec o : sub.getCommandSpec().options()) {
+                if (o.longestName().matches(".*(token|password|secret).*")) {
+                    assertThat(o.longestName()).as("secret options take a file").endsWith("-file");
+                }
+            }
+        }
     }
 
     private static void assertFails(Connection c, String messagePart) {
