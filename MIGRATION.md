@@ -219,7 +219,7 @@ feature:list -i | grep '(timeseries|remotewrite)'
 The last command must print nothing.
 Keep the parentheses.
 Karaf's `grep` has no `-E` option, and without them the alternation matches nothing even while the features are installed.
-The writes stop as soon as the uninstall finishes, without a restart, and they stay stopped after one.
+The writes stop as soon as the uninstall finishes and stay stopped after a restart.
 RRD stayed the strategy all along.
 Data cost: none.
 
