@@ -77,6 +77,13 @@ A `state/` left over from phase 1 can mark every file of phase 3 as done.
 
 rrdlift never reads the live `share/rrd` in this runbook.
 OpenNMS keeps writing to it in dual-write mode, and those rows would overlap Mimir.
+`--rrd-dir` defaults to `/opt/opennms/share/rrd`, the live directory.
+The runbook never uses that default: every command that reads RRD files passes `--rrd-dir`.
+An unset variable expands to an empty string, and the command runs anyway.
+Run `set -u` in the shell you use for the runbook, so an unset or misspelled variable stops the command before rrdlift starts:
+```sh
+set -u
+```
 
 ## Phase 0: Prepare
 
