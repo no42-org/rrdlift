@@ -32,7 +32,7 @@ public final class PromClient {
      * and an operator should get the same advice from either.
      */
     public static final String READBACK_HINT = "Mimir: set query_ingesters_within to 0 for the tenant in the runtime "
-            + "overrides until verify passes, because old samples stay invisible until their block is shipped. "
+            + "overrides. Old samples stay invisible to queries until their block is shipped, which takes hours. "
             + "VictoriaMetrics: check -retentionPeriod, which drops older samples silently, and run with "
             + "-search.disableCache during the backfill.";
 

@@ -63,6 +63,12 @@ class PreflightTest {
     }
 
     @Test
+    void readbackHintDoesNotTellMimirOperatorsToRevertWhenVerifyPasses() {
+        // Reverting as soon as verify passes hides the history until Mimir ships the blocks, hours later.
+        assertThat(PromClient.READBACK_HINT).doesNotContain("until verify passes").contains("takes hours");
+    }
+
+    @Test
     void namesReceiverWhenWritesFail() {
         backend.failNextWrites(1, 404);
         Preflight.Result r = Preflight.run(client, OLDEST, NOW, 1, 0);
