@@ -153,11 +153,12 @@ public final class SampleGenerator {
 
     /**
      * Samples in the order the generator produces them: newest first, because the stitched intervals are newest
-     * first and do not overlap. A repeated time keeps the last value written, as a sorted map would.
+     * first and do not overlap. A repeated time keeps the last value written, as a sorted map would. The capacity
+     * is fixed: callers size it to the most samples they can add.
      */
     private static final class Points {
-        long[] timesSec;
-        double[] values;
+        final long[] timesSec;
+        final double[] values;
         int size;
 
         Points(int capacity) {
@@ -172,10 +173,6 @@ public final class SampleGenerator {
                 }
                 values[size - 1] = value;
                 return;
-            }
-            if (size == timesSec.length) {
-                timesSec = Arrays.copyOf(timesSec, Math.max(1, size * 2));
-                values = Arrays.copyOf(values, timesSec.length);
             }
             timesSec[size] = timeSec;
             values[size] = value;
