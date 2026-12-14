@@ -147,9 +147,15 @@ class ConnectionTest {
     }
 
     @Test
-    void missingFileNamesThePath() {
+    void missingFileNamesTheOptionAndThePath() {
         String missing = tmp.resolve("missing").toString();
-        assertFails(parse("--bearer-token-file", missing), missing);
+        assertFails(parse("--bearer-token-file", missing), "--bearer-token-file " + missing);
+    }
+
+    @Test
+    void emptyBearerEnvironmentIsReportedAsEmptyNotAsAConflict() {
+        assertFails(parse(Map.of("RRDLIFT_BEARER_TOKEN", "", "RRDLIFT_BASIC_AUTH_PASSWORD", SECRET),
+                "--basic-auth-user", "user"), "empty bearer token");
     }
 
     @Test

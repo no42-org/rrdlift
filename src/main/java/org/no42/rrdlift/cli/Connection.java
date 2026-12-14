@@ -46,17 +46,24 @@ public final class Connection {
         return new PromClient(writeUrl, readUrl, orgId, auth());
     }
 
-    private record Secret(String value, String source) {}
+    private record Secret(String value, String source) {
+        @Override
+        public String toString() {
+            return source;
+        }
+    }
 
     private BackendAuth auth() throws IOException {
         Secret token = secret(bearerTokenFile, "--bearer-token-file", "RRDLIFT_BEARER_TOKEN");
+        // Validate first, so an empty token is reported as empty and not as a conflict with --basic-auth-user.
+        BackendAuth bearer = token == null ? null : build(token, () -> BackendAuth.bearer(token.value()));
         if (basicAuthUser == null) {
             if (basicAuthPasswordFile != null) {
                 throw new IOException("--basic-auth-password-file needs --basic-auth-user");
             }
-            return token == null ? BackendAuth.NONE : build(token, () -> BackendAuth.bearer(token.value()));
+            return bearer == null ? BackendAuth.NONE : bearer;
         }
-        if (token != null) {
+        if (bearer != null) {
             // A stale RRDLIFT_BEARER_TOKEN would otherwise silently win or lose against --basic-auth-user.
             throw new IOException("use a bearer token (" + token.source() + ") or --basic-auth-user, not both");
         }
@@ -74,6 +81,8 @@ public final class Connection {
                 return new Secret(Files.readString(file).strip(), option + " " + file);
             } catch (CharacterCodingException e) {
                 throw new IOException(option + " " + file + " is not UTF-8 text", e);
+            } catch (IOException e) {
+                throw new IOException(option + " " + file + " cannot be read (" + e.getClass().getSimpleName() + ")", e);
             }
         }
         String value = env.apply(variable);
