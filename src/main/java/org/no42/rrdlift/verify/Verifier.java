@@ -7,8 +7,7 @@ package org.no42.rrdlift.verify;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.plan.EntryClass;
 import org.no42.rrdlift.plan.PlanFile;
@@ -36,13 +37,46 @@ public final class Verifier {
 
     public record Mismatch(String file, String dsName, long timeMs, String kind, double expected, double actual) {}
 
-    public record Report(int files, int series, long samples, List<Mismatch> mismatches) {
+    /**
+     * The result of {@link #verify}. {@code mismatchesByKind} counts every mismatch by kind ({@code missing},
+     * {@code value}, {@code delta}, {@code read}); {@code firstMismatches} holds the first {@value #FIRST_MISMATCHES}
+     * in plan order, so a backend missing most of the history does not fill the heap.
+     */
+    public record Report(int files, int series, long samples, Map<String, Long> mismatchesByKind,
+                         List<Mismatch> firstMismatches) {
+
+        public long mismatchCount() {
+            return mismatchesByKind.values().stream().mapToLong(Long::longValue).sum();
+        }
+
         /**
          * True when there are mismatches and every one is a sample the backend did not return. Wrong values point at
          * the data; only missing samples point at a backend that accepted writes it cannot serve yet.
          */
         public boolean onlyMissing() {
-            return !mismatches.isEmpty() && mismatches.stream().allMatch(m -> m.kind().equals("missing"));
+            return mismatchesByKind.keySet().equals(Set.of("missing"));
+        }
+    }
+
+    static final int FIRST_MISMATCHES = 20;
+
+    /** What one verify run has checked so far: counts, and mismatches by kind with the first few kept. */
+    private static final class Tally {
+        int files;
+        int series;
+        long samples;
+        final Map<String, Long> byKind = new TreeMap<>();
+        final List<Mismatch> first = new ArrayList<>();
+
+        void add(Mismatch m) {
+            byKind.merge(m.kind(), 1L, Long::sum);
+            if (first.size() < FIRST_MISMATCHES) {
+                first.add(m);
+            }
+        }
+
+        Report report() {
+            return new Report(files, series, samples, Map.copyOf(byKind), List.copyOf(first));
         }
     }
 
@@ -110,46 +144,68 @@ public final class Verifier {
         return e != null && e.status() == Checkpoint.Status.DONE && (e.labelHash() == null || e.labelHash().equals(hash));
     }
 
-    public static List<String> select(PlanFile plan, Checkpoint checkpoint, boolean all, double percent, long seed)
+    /**
+     * Picks the files a sampled verify checks: every planned file that took more than one attempt, then a
+     * {@code percent} sample of the writable files, at least one, repeatable for the same {@code seed}. Reads the
+     * plan twice and holds only the selected names.
+     */
+    public static List<String> select(PlanFile plan, Checkpoint checkpoint, double percent, long seed)
             throws IOException, InterruptedException {
-        List<String> files = new ArrayList<>();
+        Set<String> retried = new HashSet<>();
+        for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
+            checkpoint.load(pass).values().stream().filter(e -> e.attempts() > 1).map(Checkpoint.Entry::file)
+                    .forEach(retried::add);
+        }
+        int[] writable = {0};
         plan.forEach(group -> {
             if (!group.writable().isEmpty()) {
-                files.add(group.file());
+                writable[0]++;
             }
             return true;
         });
-        if (all) {
-            return files;
-        }
-        Set<String> known = new HashSet<>(files);
+        int n = writable[0] == 0 ? 0
+                : Math.min(writable[0], Math.max(1, (int) Math.ceil(writable[0] * percent / 100)));
         Set<String> selected = new LinkedHashSet<>();
-        for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
-            checkpoint.load(pass).values().stream().filter(e -> e.attempts() > 1).map(Checkpoint.Entry::file)
-                    .filter(known::contains).forEach(selected::add);
-        }
-        Collections.shuffle(files, new Random(seed));
-        int n = files.isEmpty() ? 0
-                : Math.min(files.size(), Math.max(1, (int) Math.ceil(files.size() * percent / 100)));
-        selected.addAll(files.subList(0, n));
+        String[] sample = new String[n];
+        Random random = new Random(seed);
+        int[] seen = {0};
+        plan.forEach(group -> {
+            if (group.writable().isEmpty()) {
+                return true;
+            }
+            if (retried.contains(group.file())) {
+                selected.add(group.file());
+            }
+            int i = seen[0]++; // reservoir sampling (algorithm R): each file ends up in the sample with p = n / total
+            if (i < n) {
+                sample[i] = group.file();
+            } else {
+                int j = random.nextInt(i + 1);
+                if (j < n) {
+                    sample[j] = group.file();
+                }
+            }
+            return true;
+        });
+        selected.addAll(Arrays.asList(sample));
         return List.copyOf(selected);
     }
 
-    /** Checks the planned files named in {@code files}, in plan order. */
-    public Report verify(PlanFile plan, Collection<String> files) throws IOException, InterruptedException {
-        Set<String> wanted = new HashSet<>(files);
-        List<Mismatch> mismatches = new ArrayList<>();
-        long[] totals = new long[2]; // series, samples
+    /** Checks the planned files that {@code wanted} accepts, in plan order. */
+    public Report verify(PlanFile plan, Predicate<String> wanted) throws IOException, InterruptedException {
+        Tally tally = new Tally();
         plan.forEach(group -> {
-            if (wanted.contains(group.file())) {
-                check(group.file(), group.writable(), mismatches, totals);
+            List<PlanEntry> writable = group.writable();
+            if (!writable.isEmpty() && wanted.test(group.file())) {
+                tally.files++;
+                check(group.file(), writable, tally);
             }
             return true;
         });
-        return new Report(files.size(), (int) totals[0], totals[1], List.copyOf(mismatches));
+        return tally.report();
     }
 
-    private void check(String file, List<PlanEntry> writable, List<Mismatch> mismatches, long[] totals) {
+    private void check(String file, List<PlanEntry> writable, Tally tally) {
         RrdFile rrd;
         Map<String, Series> byDs = new HashMap<>();
         try {
@@ -158,7 +214,7 @@ public final class Verifier {
                 byDs.put(s.dsName(), s);
             }
         } catch (IOException | RuntimeException e) {
-            mismatches.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
+            tally.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
             return;
         }
         for (PlanEntry entry : writable) {
@@ -166,16 +222,16 @@ public final class Verifier {
             if (s == null || s.size() == 0) {
                 continue;
             }
-            totals[0]++;
-            totals[1] += s.size();
+            tally.series++;
+            tally.samples += s.size();
             Map<Long, Double> actual;
             try {
                 actual = readBack(entry.labels(), s.timesMs()[0] / 1000, rrd.lastUpdate());
             } catch (IOException | RuntimeException e) {
-                mismatches.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
+                tally.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
                 continue;
             }
-            compare(file, s, actual, mismatches);
+            compare(file, s, actual, tally);
         }
     }
 
@@ -193,16 +249,16 @@ public final class Verifier {
         return out;
     }
 
-    private void compare(String file, Series s, Map<Long, Double> actual, List<Mismatch> mismatches) {
+    private void compare(String file, Series s, Map<Long, Double> actual, Tally tally) {
         for (int i = 0; i < s.size(); i++) {
             long t = s.timesMs()[i];
             Double a = actual.get(t);
             if (a == null) {
-                mismatches.add(new Mismatch(file, s.dsName(), t, "missing", s.values()[i], Double.NaN));
+                tally.add(new Mismatch(file, s.dsName(), t, "missing", s.values()[i], Double.NaN));
                 continue;
             }
             if (!s.counter() && !close(s.values()[i], a)) {
-                mismatches.add(new Mismatch(file, s.dsName(), t, "value", s.values()[i], a));
+                tally.add(new Mismatch(file, s.dsName(), t, "value", s.values()[i], a));
             }
             if (s.counter() && i > 0) {
                 Double prev = actual.get(s.timesMs()[i - 1]);
@@ -212,7 +268,7 @@ public final class Verifier {
                     double magnitude = Math.max(Math.max(Math.abs(a), Math.abs(prev)),
                             Math.max(Math.abs(s.values()[i]), Math.abs(s.values()[i - 1])));
                     if (!(Math.abs(got - expected) <= tolerance * magnitude)) {
-                        mismatches.add(new Mismatch(file, s.dsName(), t, "delta", expected, got));
+                        tally.add(new Mismatch(file, s.dsName(), t, "delta", expected, got));
                     }
                 }
             }
