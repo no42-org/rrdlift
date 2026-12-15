@@ -211,6 +211,24 @@ class VerifierTest {
     }
 
     @Test
+    void commandSaysHowManyMismatchesItDidNotPrint() throws Exception {
+        Path planFile = tmp.resolve("plan.json");
+        plan.save(planFile);
+        backend.data().clear();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        PrintStream stdout = System.out;
+        System.setOut(new PrintStream(out, true));
+        try {
+            Main.run("verify", "--plan", planFile.toString(), "--read-url", backend.readUrl().toString(),
+                    "--state-dir", tmp.toString(), "--all");
+        } finally {
+            System.setOut(stdout);
+        }
+        long total = plan.entries().stream().filter(e -> e.labels() != null).mapToLong(PlanEntry::samples).sum();
+        assertThat(out.toString()).contains("... and " + (total - 20) + " more not shown (missing " + total + ")");
+    }
+
+    @Test
     void commandWithoutReadUrlExitsWith64() throws Exception {
         Path planFile = tmp.resolve("plan.json");
         plan.save(planFile);
