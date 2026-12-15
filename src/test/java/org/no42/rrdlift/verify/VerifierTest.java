@@ -69,7 +69,7 @@ class VerifierTest {
     @Test
     void cleanBackfillVerifies() throws Exception {
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
-        assertThat(r.mismatches()).isEmpty();
+        assertThat(r.firstMismatches()).isEmpty();
         assertThat(r.files()).isEqualTo(3);
         assertThat(r.samples()).isEqualTo(plan.entries().stream()
                 .filter(e -> e.labels() != null).mapToLong(PlanEntry::samples).sum());
@@ -79,7 +79,7 @@ class VerifierTest {
     void onlyMissingWhenBackendReturnsNothing() throws Exception {
         backend.data().clear();
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
-        assertThat(r.mismatches()).isNotEmpty();
+        assertThat(r.firstMismatches()).isNotEmpty();
         assertThat(r.onlyMissing()).isTrue();
     }
 
@@ -107,8 +107,8 @@ class VerifierTest {
         errors.remove(errors.lastKey());
 
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
-        assertThat(r.mismatches()).extracting(Verifier.Mismatch::kind).contains("value", "missing");
-        assertThat(r.mismatches()).filteredOn(m -> m.kind().equals("value")).singleElement()
+        assertThat(r.firstMismatches()).extracting(Verifier.Mismatch::kind).contains("value", "missing");
+        assertThat(r.firstMismatches()).filteredOn(m -> m.kind().equals("value")).singleElement()
                 .extracting(Verifier.Mismatch::dsName).isEqualTo("ifSpeed");
     }
 
@@ -120,9 +120,9 @@ class VerifierTest {
         octets.put(mid, original + 1024);
         assertThat(octets.get(mid)).isNotEqualTo(original);
 
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).mismatches())
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
-        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).mismatches())
+        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).firstMismatches())
                 .filteredOn(m -> "ifHCInOctets".equals(m.dsName())).isEmpty();
     }
 
@@ -132,8 +132,36 @@ class VerifierTest {
         Long mid = octets.keySet().stream().skip(octets.size() / 2).findFirst().orElseThrow();
         octets.put(mid, Double.NaN);
 
-        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).mismatches())
+        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
+    }
+
+    @Test
+    void reportKeepsTheFirstTwentyMismatchesAndCountsAll() throws Exception {
+        backend.data().clear();
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        assertThat(r.firstMismatches()).hasSize(20);
+        assertThat(r.mismatchCount()).isEqualTo(r.samples());
+        assertThat(r.mismatchesByKind()).containsOnlyKeys("missing");
+    }
+
+    @Test
+    void notOnlyMissingWhenALaterMismatchIsAValue() throws Exception {
+        List<String> order = new java.util.ArrayList<>();
+        PlanFile.of(plan).forEach(g -> order.add(g.file()));
+        PlanEntry gauge = plan.entries().stream()
+                .filter(e -> !e.file().equals(order.get(0)) && "gauge".equalsIgnoreCase(e.mtype())
+                        && backend.data().containsKey(e.labels()))
+                .findFirst().orElseThrow();
+        backend.data().keySet().removeIf(labels -> !labels.equals(gauge.labels()));
+        TreeMap<Long, Double> kept = backend.data().get(gauge.labels());
+        kept.put(kept.lastKey(), kept.lastEntry().getValue() + 1);
+
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+
+        assertThat(r.firstMismatches()).hasSize(20).allMatch(m -> m.kind().equals("missing"));
+        assertThat(r.mismatchesByKind()).containsKeys("missing", "value");
+        assertThat(r.onlyMissing()).isFalse();
     }
 
     @Test
@@ -145,7 +173,7 @@ class VerifierTest {
         backend.data().get(e.labels()).keySet().forEach(t -> conflicting.put(t, -1.0));
         backend.data().put(superset, conflicting);
 
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).mismatches()).isEmpty();
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).firstMismatches()).isEmpty();
     }
 
     @Test
@@ -198,7 +226,7 @@ class VerifierTest {
             raf.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(-1L).array());
         }
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
-        assertThat(r.mismatches()).filteredOn(m -> m.kind().equals("read")).isNotEmpty()
+        assertThat(r.firstMismatches()).filteredOn(m -> m.kind().equals("read")).isNotEmpty()
                 .allMatch(m -> m.file().equals(icmp));
         assertThat(r.files()).isEqualTo(3);
     }
@@ -268,6 +296,6 @@ class VerifierTest {
 
         assertThat(r.files()).isEqualTo(1);
         assertThat(r.series()).isEqualTo(planned);
-        assertThat(r.mismatches()).isEmpty();
+        assertThat(r.firstMismatches()).isEmpty();
     }
 }

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.plan.EntryClass;
@@ -36,13 +37,39 @@ public final class Verifier {
 
     public record Mismatch(String file, String dsName, long timeMs, String kind, double expected, double actual) {}
 
-    public record Report(int files, int series, long samples, List<Mismatch> mismatches) {
+    /**
+     * The result of {@link #verify}. {@code mismatchesByKind} counts every mismatch by kind ({@code missing},
+     * {@code value}, {@code delta}, {@code read}); {@code firstMismatches} holds the first {@value #FIRST_MISMATCHES}
+     * in plan order, so a backend missing most of the history does not fill the heap.
+     */
+    public record Report(int files, int series, long samples, Map<String, Long> mismatchesByKind,
+                         List<Mismatch> firstMismatches) {
+
+        public long mismatchCount() {
+            return mismatchesByKind.values().stream().mapToLong(Long::longValue).sum();
+        }
+
         /**
          * True when there are mismatches and every one is a sample the backend did not return. Wrong values point at
          * the data; only missing samples point at a backend that accepted writes it cannot serve yet.
          */
         public boolean onlyMissing() {
-            return !mismatches.isEmpty() && mismatches.stream().allMatch(m -> m.kind().equals("missing"));
+            return mismatchesByKind.keySet().equals(Set.of("missing"));
+        }
+    }
+
+    static final int FIRST_MISMATCHES = 20;
+
+    /** Counts mismatches by kind and keeps the first few. */
+    private static final class Mismatches {
+        final Map<String, Long> byKind = new TreeMap<>();
+        final List<Mismatch> first = new ArrayList<>();
+
+        void add(Mismatch m) {
+            byKind.merge(m.kind(), 1L, Long::sum);
+            if (first.size() < FIRST_MISMATCHES) {
+                first.add(m);
+            }
         }
     }
 
@@ -138,7 +165,7 @@ public final class Verifier {
     /** Checks the planned files named in {@code files}, in plan order. */
     public Report verify(PlanFile plan, Collection<String> files) throws IOException, InterruptedException {
         Set<String> wanted = new HashSet<>(files);
-        List<Mismatch> mismatches = new ArrayList<>();
+        Mismatches mismatches = new Mismatches();
         long[] totals = new long[2]; // series, samples
         plan.forEach(group -> {
             if (wanted.contains(group.file())) {
@@ -146,10 +173,11 @@ public final class Verifier {
             }
             return true;
         });
-        return new Report(files.size(), (int) totals[0], totals[1], List.copyOf(mismatches));
+        return new Report(files.size(), (int) totals[0], totals[1], Map.copyOf(mismatches.byKind),
+                List.copyOf(mismatches.first));
     }
 
-    private void check(String file, List<PlanEntry> writable, List<Mismatch> mismatches, long[] totals) {
+    private void check(String file, List<PlanEntry> writable, Mismatches mismatches, long[] totals) {
         RrdFile rrd;
         Map<String, Series> byDs = new HashMap<>();
         try {
@@ -193,7 +221,7 @@ public final class Verifier {
         return out;
     }
 
-    private void compare(String file, Series s, Map<Long, Double> actual, List<Mismatch> mismatches) {
+    private void compare(String file, Series s, Map<Long, Double> actual, Mismatches mismatches) {
         for (int i = 0; i < s.size(); i++) {
             long t = s.timesMs()[i];
             Double a = actual.get(t);
