@@ -60,8 +60,11 @@ public final class Verifier {
 
     static final int FIRST_MISMATCHES = 20;
 
-    /** Counts mismatches by kind and keeps the first few. */
-    private static final class Mismatches {
+    /** What one verify run has checked so far: counts, and mismatches by kind with the first few kept. */
+    private static final class Tally {
+        int files;
+        int series;
+        long samples;
         final Map<String, Long> byKind = new TreeMap<>();
         final List<Mismatch> first = new ArrayList<>();
 
@@ -70,6 +73,10 @@ public final class Verifier {
             if (first.size() < FIRST_MISMATCHES) {
                 first.add(m);
             }
+        }
+
+        Report report() {
+            return new Report(files, series, samples, Map.copyOf(byKind), List.copyOf(first));
         }
     }
 
@@ -186,21 +193,19 @@ public final class Verifier {
 
     /** Checks the planned files that {@code wanted} accepts, in plan order. */
     public Report verify(PlanFile plan, Predicate<String> wanted) throws IOException, InterruptedException {
-        Mismatches mismatches = new Mismatches();
-        long[] totals = new long[3]; // files, series, samples
+        Tally tally = new Tally();
         plan.forEach(group -> {
             List<PlanEntry> writable = group.writable();
             if (!writable.isEmpty() && wanted.test(group.file())) {
-                totals[0]++;
-                check(group.file(), writable, mismatches, totals);
+                tally.files++;
+                check(group.file(), writable, tally);
             }
             return true;
         });
-        return new Report((int) totals[0], (int) totals[1], totals[2], Map.copyOf(mismatches.byKind),
-                List.copyOf(mismatches.first));
+        return tally.report();
     }
 
-    private void check(String file, List<PlanEntry> writable, Mismatches mismatches, long[] totals) {
+    private void check(String file, List<PlanEntry> writable, Tally tally) {
         RrdFile rrd;
         Map<String, Series> byDs = new HashMap<>();
         try {
@@ -209,7 +214,7 @@ public final class Verifier {
                 byDs.put(s.dsName(), s);
             }
         } catch (IOException | RuntimeException e) {
-            mismatches.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
+            tally.add(new Mismatch(file, null, 0, "read", Double.NaN, Double.NaN));
             return;
         }
         for (PlanEntry entry : writable) {
@@ -217,16 +222,16 @@ public final class Verifier {
             if (s == null || s.size() == 0) {
                 continue;
             }
-            totals[1]++;
-            totals[2] += s.size();
+            tally.series++;
+            tally.samples += s.size();
             Map<Long, Double> actual;
             try {
                 actual = readBack(entry.labels(), s.timesMs()[0] / 1000, rrd.lastUpdate());
             } catch (IOException | RuntimeException e) {
-                mismatches.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
+                tally.add(new Mismatch(file, entry.dsName(), 0, "read", Double.NaN, Double.NaN));
                 continue;
             }
-            compare(file, s, actual, mismatches);
+            compare(file, s, actual, tally);
         }
     }
 
@@ -244,16 +249,16 @@ public final class Verifier {
         return out;
     }
 
-    private void compare(String file, Series s, Map<Long, Double> actual, Mismatches mismatches) {
+    private void compare(String file, Series s, Map<Long, Double> actual, Tally tally) {
         for (int i = 0; i < s.size(); i++) {
             long t = s.timesMs()[i];
             Double a = actual.get(t);
             if (a == null) {
-                mismatches.add(new Mismatch(file, s.dsName(), t, "missing", s.values()[i], Double.NaN));
+                tally.add(new Mismatch(file, s.dsName(), t, "missing", s.values()[i], Double.NaN));
                 continue;
             }
             if (!s.counter() && !close(s.values()[i], a)) {
-                mismatches.add(new Mismatch(file, s.dsName(), t, "value", s.values()[i], a));
+                tally.add(new Mismatch(file, s.dsName(), t, "value", s.values()[i], a));
             }
             if (s.counter() && i > 0) {
                 Double prev = actual.get(s.timesMs()[i - 1]);
@@ -263,7 +268,7 @@ public final class Verifier {
                     double magnitude = Math.max(Math.max(Math.abs(a), Math.abs(prev)),
                             Math.max(Math.abs(s.values()[i]), Math.abs(s.values()[i - 1])));
                     if (!(Math.abs(got - expected) <= tolerance * magnitude)) {
-                        mismatches.add(new Mismatch(file, s.dsName(), t, "delta", expected, got));
+                        tally.add(new Mismatch(file, s.dsName(), t, "delta", expected, got));
                     }
                 }
             }
