@@ -12,9 +12,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -97,9 +94,8 @@ public final class Backfiller {
             AtomicLong passSamples = new AtomicLong();
             long[] rewritten = {0};
             // A queue of every file would hold the plan in memory; a few files per thread keep the workers busy.
-            Semaphore slots = new Semaphore(IN_FLIGHT_PER_THREAD * Math.max(1, threads));
-            ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, threads));
-            try {
+            int workers = Math.max(1, threads);
+            try (BoundedExecutor pool = new BoundedExecutor(workers, IN_FLIGHT_PER_THREAD * workers)) {
                 plan.forEach(group -> {
                     if (pause.get() != null || error.get() != null) {
                         return false;
@@ -121,8 +117,7 @@ public final class Backfiller {
                     if (last != null && last.status() == Checkpoint.Status.DONE) {
                         rewritten[0]++;
                     }
-                    slots.acquire();
-                    pool.execute(() -> {
+                    pool.submit(() -> {
                         try {
                             if (pause.get() != null || error.get() != null) {
                                 return;
@@ -142,15 +137,10 @@ public final class Backfiller {
                                 Thread.currentThread().interrupt();
                             }
                             error.compareAndSet(null, e); // stop starting files; not a backend outage
-                        } finally {
-                            slots.release();
                         }
                     });
                     return true;
                 });
-            } finally {
-                pool.shutdown();
-                pool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
             }
             done += passDone.get();
             failed += passFailed.get();
