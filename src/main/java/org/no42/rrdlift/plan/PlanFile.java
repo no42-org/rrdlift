@@ -44,25 +44,25 @@ public final class PlanFile {
 
     private final Path file;
     private final long createdAt;
-    private final long size;
+    private final Stamp stamp;
     private final SnapshotInfo snapshot;
     private final List<FileEntries> groups;
 
-    private PlanFile(Path file, long createdAt, long size, SnapshotInfo snapshot, List<FileEntries> groups) {
+    private PlanFile(Path file, long createdAt, Stamp stamp, SnapshotInfo snapshot, List<FileEntries> groups) {
         this.file = file;
         this.createdAt = createdAt;
-        this.size = size;
+        this.stamp = stamp;
         this.snapshot = snapshot;
         this.groups = groups;
     }
 
     /** Reads the header of {@code file}; a plan from an older rrdlift is loaded whole, with a note on stderr. */
     public static PlanFile open(Path file) throws IOException {
-        long size = Files.size(file);
+        Stamp stamp = Stamp.of(file);
         try (JsonParser parser = JSON.createParser(file.toFile())) {
             Header header = readHeader(parser, file);
             if (header != null) {
-                return new PlanFile(file, header.createdAt, size, header.snapshot, null);
+                return new PlanFile(file, header.createdAt, stamp, header.snapshot, null);
             }
         }
         System.err.println("plan: " + file + " was written by an older rrdlift and is loaded whole;"
@@ -72,7 +72,7 @@ public final class PlanFile {
 
     /** A plan already in memory. */
     public static PlanFile of(Plan plan) {
-        return new PlanFile(null, plan.createdAt(), 0, plan.snapshot(), group(plan.entries()));
+        return new PlanFile(null, plan.createdAt(), null, plan.snapshot(), group(plan.entries()));
     }
 
     public SnapshotInfo snapshot() {
@@ -88,10 +88,11 @@ public final class PlanFile {
             }
             return;
         }
-        if (Files.size(file) != size) {
-            throw changed();
-        }
         try (JsonParser parser = JSON.createParser(file.toFile())) {
+            // Checked after opening, so a replacement just before the open cannot slip past.
+            if (!Stamp.of(file).equals(stamp)) {
+                throw changed();
+            }
             Header header = readHeader(parser, file);
             if (header == null || header.createdAt != createdAt) {
                 throw changed();
@@ -137,13 +138,27 @@ public final class PlanFile {
 
     private record Header(long createdAt, SnapshotInfo snapshot) {}
 
+    /**
+     * Size and modification time. Rerunning plan replaces the file, which changes the time even at equal size where
+     * the file system keeps sub-second times; with whole-second times a same-size plan written in the same second
+     * still goes unnoticed.
+     */
+    private record Stamp(long size, long modifiedMs) {
+        static Stamp of(Path file) throws IOException {
+            return new Stamp(Files.size(file), Files.getLastModifiedTime(file).toMillis());
+        }
+    }
+
     /** Reads up to the start of the entries array; null when the plan has no format field (format 1). */
     private static Header readHeader(JsonParser parser, Path file) throws IOException {
         if (parser.nextToken() != JsonToken.START_OBJECT || parser.nextToken() != JsonToken.FIELD_NAME
                 || !"format".equals(parser.currentName())) {
             return null;
         }
-        parser.nextToken();
+        if (parser.nextToken() != JsonToken.VALUE_NUMBER_INT || parser.getNumberType() != JsonParser.NumberType.INT) {
+            throw new IOException(file + " has plan format \"" + parser.getText() + "\"; this rrdlift reads format "
+                    + FORMAT);
+        }
         if (parser.getIntValue() != FORMAT) {
             throw new IOException(file + " has plan format " + parser.getIntValue() + "; this rrdlift reads format "
                     + FORMAT);

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,48 @@ class PlanFileTest {
         assertThatThrownBy(() -> plan.forEach(g -> true))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("changed since this run started");
+    }
+
+    @Test
+    void refusesAPlanWhoseModificationTimeChanged(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("plan.json");
+        splitPlan().save(file);
+        PlanFile plan = PlanFile.open(file);
+        Files.setLastModifiedTime(file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 1000));
+
+        assertThatThrownBy(() -> plan.forEach(g -> true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("changed since this run started");
+    }
+
+    @Test
+    void namesTheFileWhenTheFormatIsNotANumber(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("plan.json");
+        Files.writeString(file, "{\"format\":\"two\",\"rrdDir\":\"/x\",\"createdAt\":1,\"entries\":[]}");
+
+        assertThatThrownBy(() -> PlanFile.open(file))
+                .isInstanceOf(IOException.class)
+                .hasMessage(file + " has plan format \"two\"; this rrdlift reads format 2");
+    }
+
+    @Test
+    void namesTheFileWhenTheFormatDoesNotFitAnInt(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("plan.json");
+        Files.writeString(file, "{\"format\":99999999999,\"rrdDir\":\"/x\",\"createdAt\":1,\"entries\":[]}");
+
+        assertThatThrownBy(() -> PlanFile.open(file))
+                .isInstanceOf(IOException.class)
+                .hasMessage(file + " has plan format \"99999999999\"; this rrdlift reads format 2");
+    }
+
+    @Test
+    void failedSaveRemovesTheTemporaryFile(@TempDir Path tmp) throws Exception {
+        Path target = tmp.resolve("plan.json");
+        Files.createDirectory(target);
+        Files.writeString(target.resolve("keep"), "x");
+
+        assertThatThrownBy(() -> splitPlan().save(target)).isInstanceOf(IOException.class);
+        assertThat(tmp.resolve("plan.json.tmp")).doesNotExist();
     }
 
     @Test

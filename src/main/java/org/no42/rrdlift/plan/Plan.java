@@ -39,10 +39,25 @@ public record Plan(String rrdDir, long createdAt, long oldestSampleSec, List<Pla
 
     /**
      * Writes plan format 2, which {@link PlanFile} streams: the header before the entries, the entries grouped by
-     * file. The file is replaced in one rename, so a reader never sees a half-written plan.
+     * file. The file is replaced in one rename, so a reader never sees a half-written plan; a failed save leaves
+     * no temporary file behind.
      */
     public void save(Path file) throws IOException {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            write(tmp);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException e) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
+    }
+
+    private void write(Path tmp) throws IOException {
         try (JsonGenerator g = JSON.createGenerator(tmp.toFile(), JsonEncoding.UTF8)) {
             g.writeStartObject();
             g.writeNumberField("format", PlanFile.FORMAT);
@@ -59,7 +74,6 @@ public record Plan(String rrdDir, long createdAt, long oldestSampleSec, List<Pla
             g.writeEndArray();
             g.writeEndObject();
         }
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     public static Plan load(Path file) throws IOException {
