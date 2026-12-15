@@ -309,6 +309,17 @@ class VerifierTest {
     }
 
     @Test
+    void verifySkipsFilesWithNothingToWrite() throws Exception {
+        List<PlanEntry> entries = new java.util.ArrayList<>(plan.entries());
+        entries.add(new PlanEntry(tmp.resolve("missing.rrd").toString(), "r", "x", "gauge", EntryClass.SKIPPED, null,
+                0, null));
+        Verifier.Report r = new Verifier(client, OPENER, 0)
+                .verify(PlanFile.of(new Plan(plan.rrdDir(), plan.createdAt(), plan.oldestSampleSec(), entries)), f -> true);
+        assertThat(r.files()).isEqualTo(allFiles().size());
+        assertThat(r.mismatchCount()).isZero();
+    }
+
+    @Test
     void verifyOfEmptyPlanChecksNothing() throws Exception {
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(new Plan("rrd", 1, 0, List.of())),
                 f -> true);
