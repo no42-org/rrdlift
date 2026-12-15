@@ -7,7 +7,7 @@ package org.no42.rrdlift.verify;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -137,25 +137,50 @@ public final class Verifier {
         return e != null && e.status() == Checkpoint.Status.DONE && (e.labelHash() == null || e.labelHash().equals(hash));
     }
 
+    /**
+     * Picks the files a sampled verify checks: every planned file that took more than one attempt, then a
+     * {@code percent} sample of the writable files, at least one, repeatable for the same {@code seed}. Reads the
+     * plan twice and holds only the selected names.
+     */
     public static List<String> select(PlanFile plan, Checkpoint checkpoint, double percent, long seed)
             throws IOException, InterruptedException {
-        List<String> files = new ArrayList<>();
+        Set<String> retried = new HashSet<>();
+        for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
+            checkpoint.load(pass).values().stream().filter(e -> e.attempts() > 1).map(Checkpoint.Entry::file)
+                    .forEach(retried::add);
+        }
+        int[] writable = {0};
         plan.forEach(group -> {
             if (!group.writable().isEmpty()) {
-                files.add(group.file());
+                writable[0]++;
             }
             return true;
         });
-        Set<String> known = new HashSet<>(files);
+        int n = writable[0] == 0 ? 0
+                : Math.min(writable[0], Math.max(1, (int) Math.ceil(writable[0] * percent / 100)));
         Set<String> selected = new LinkedHashSet<>();
-        for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
-            checkpoint.load(pass).values().stream().filter(e -> e.attempts() > 1).map(Checkpoint.Entry::file)
-                    .filter(known::contains).forEach(selected::add);
-        }
-        Collections.shuffle(files, new Random(seed));
-        int n = files.isEmpty() ? 0
-                : Math.min(files.size(), Math.max(1, (int) Math.ceil(files.size() * percent / 100)));
-        selected.addAll(files.subList(0, n));
+        String[] sample = new String[n];
+        Random random = new Random(seed);
+        int[] seen = {0};
+        plan.forEach(group -> {
+            if (group.writable().isEmpty()) {
+                return true;
+            }
+            if (retried.contains(group.file())) {
+                selected.add(group.file());
+            }
+            int i = seen[0]++; // reservoir sampling (algorithm R): each file ends up in the sample with p = n / total
+            if (i < n) {
+                sample[i] = group.file();
+            } else {
+                int j = random.nextInt(i + 1);
+                if (j < n) {
+                    sample[j] = group.file();
+                }
+            }
+            return true;
+        });
+        selected.addAll(Arrays.asList(sample));
         return List.copyOf(selected);
     }
 
