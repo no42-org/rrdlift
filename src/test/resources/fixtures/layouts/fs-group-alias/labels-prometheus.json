@@ -1,0 +1,126 @@
+[
+ {
+  "__name__": "icmp",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "response/172.19.0.3/icmp"
+ },
+ {
+  "__name__": "loadavg1",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "loadavg5",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "loadavg15",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "uplink",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/uplink-eed147f9098a/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "uplink",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/uplink-eed147f9098a/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "spare",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/spare-06335089b148/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "spare",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/spare-06335089b148/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-b",
+  "resourceId": "snmp/labdomain/uplink-router-b/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-b",
+  "resourceId": "snmp/labdomain/uplink-router-b/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/labdomain/uplink-router-a/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/labdomain/uplink-router-a/mib2-X-interfaces"
+ }
+]

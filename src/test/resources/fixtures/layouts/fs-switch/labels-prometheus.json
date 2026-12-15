@@ -1,0 +1,86 @@
+[
+ {
+  "__name__": "icmp",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "response/172.21.0.3/icmp"
+ },
+ {
+  "__name__": "loadavg1",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "loadavg5",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "loadavg15",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "location": "Default",
+  "mtype": "gauge",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/ucd-loadavg"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "uplink",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/uplink-469b622876d3/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "uplink",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/uplink-469b622876d3/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCInOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "spare",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/spare-3a97f77bc9a8/mib2-X-interfaces"
+ },
+ {
+  "__name__": "ifHCOutOctets",
+  "cat_Routers": "Routers",
+  "categories": "Routers",
+  "env": "lab",
+  "ifDescr": "spare",
+  "location": "Default",
+  "mtype": "count",
+  "node": "router-a",
+  "resourceId": "snmp/fs/lab/router-a/spare-3a97f77bc9a8/mib2-X-interfaces"
+ }
+]
