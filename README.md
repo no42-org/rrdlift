@@ -188,21 +188,26 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
 
 ## Sizing
 
-`plan`, `backfill` and `verify` hold the whole plan in memory, so the heap grows with the number of RRD files.
-Set `backfill` and `verify` to about four times the size of `plan.json`, and at least `1g`.
-Before `plan.json` exists, size `plan` from the table.
+`snapshot-labels` and `plan` hold the live label index and the whole plan in memory, so their heap grows with the number of RRD files.
+`backfill`, `verify` and `explain` read `plan.json` one RRD file at a time, so their heap stays small at any repository size.
 
 Peak heap after garbage collection, measured with 8 data sources per file and a year of history:
 
-| RRD files | `snapshot-labels` | `plan` | `backfill` | `verify` | `-Xmx` |
-|---|---|---|---|---|---|
-| 10,000 | 57 MiB | 225 MiB | 383 MiB | 310 MiB | `1g` |
-| 100,000 | 1.4 GiB | 2.3 GiB | 2.9 GiB | 3.0 GiB | `4g` |
-| 1,000,000 | 13.5 GiB | 22.1 GiB | 28.3 GiB | 29.0 GiB | `36g` |
+| RRD files | `snapshot-labels` | `plan` | `-Xmx` for `plan` |
+|---|---|---|---|
+| 10,000 | 57 MiB | 225 MiB | `1g` |
+| 100,000 | 1.4 GiB | 2.3 GiB | `4g` |
+| 1,000,000 | 13.5 GiB | 22.1 GiB | `28g` |
 
+At 1,000,000 files `backfill` peaked at 260 MiB and `verify` at 672 MiB, so `-Xmx2g` is enough for both.
+Each pass reads `plan.json` again: 43 s for an 8.7 GB plan.
+A `plan.json` written by an older rrdlift is loaded whole and needs about four times its size in heap.
+Rerun `plan` to get a plan that streams.
+
+`plan` can run on another machine that sees `share/rrd` at the same absolute path, because `plan.json` stores absolute paths.
 The process needs about 2 GiB of memory beyond `-Xmx`.
 Without `-Xmx` the JVM takes a quarter of the RAM or of the container memory limit.
-Pass the heap to the jar as `java -Xmx36g -jar rrdlift_*.jar` and to the container as `docker run -e JAVA_TOOL_OPTIONS=-Xmx36g`.
+Pass the heap to the jar as `java -Xmx28g -jar rrdlift_*.jar` and to the container as `docker run -e JAVA_TOOL_OPTIONS=-Xmx28g`.
 
 `--threads 16 --batch-samples 10000` backfilled 10,000 files in 2 min 53 s, against 4 min 31 s with the defaults of 4 threads and 2000 samples.
 At a million files the backend set the pace.

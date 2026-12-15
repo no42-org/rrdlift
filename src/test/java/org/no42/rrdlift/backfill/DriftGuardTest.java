@@ -23,6 +23,7 @@ import org.no42.rrdlift.labels.SnapshotInfo;
 import org.no42.rrdlift.opennms.MetaTagConfig;
 import org.no42.rrdlift.plan.EntryClass;
 import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.plan.PlanEntry;
 import org.no42.rrdlift.plan.Planner;
 import org.no42.rrdlift.prom.FakeBackend;
@@ -51,8 +52,8 @@ class DriftGuardTest {
         backend.close();
     }
 
-    static Plan plan(PlanEntry... entries) {
-        return new Plan("rrd", NOW, 0, List.of(entries), new SnapshotInfo(NOW - 60, NOW - 120, null, null, null));
+    static PlanFile plan(PlanEntry... entries) {
+        return PlanFile.of(new Plan("rrd", NOW, 0, List.of(entries), new SnapshotInfo(NOW - 60, NOW - 120, null, null, null)));
     }
 
     static PlanEntry matched() {
@@ -168,7 +169,7 @@ class DriftGuardTest {
     void snapshotCutoverZeroIsUnknownAndUsesTheSeriesEndpoint() throws Exception {
         client.write(List.of(new TimeSeries(ORPHAN_OLD, new long[] {(NOW - 30) * 1000}, new double[] {1})));
         Plan p = new Plan("rrd", NOW, 0, List.of(orphan()), new SnapshotInfo(NOW - 60, 0, null, null, null));
-        assertThatThrownBy(() -> new DriftGuard(p, client, 50, 1).checkLive(NOW))
+        assertThatThrownBy(() -> new DriftGuard(PlanFile.of(p), client, 50, 1).checkLive(NOW))
                 .isInstanceOf(DriftGuard.DriftException.class);
         assertThat(backend.requests()).noneMatch(r -> r.startsWith("GET query"));
     }
@@ -188,7 +189,23 @@ class DriftGuardTest {
         b.setPassGuard(pass -> {
             throw new DriftGuard.DriftException("drift");
         });
-        assertThatThrownBy(() -> b.run(p, false)).isInstanceOf(DriftGuard.DriftException.class);
+        assertThatThrownBy(() -> b.run(PlanFile.of(p), false)).isInstanceOf(DriftGuard.DriftException.class);
         assertThat(backend.writeCount()).isZero();
+    }
+
+    @Test
+    void canarySampleIsBoundedAndRepeatable() throws Exception {
+        PlanEntry[] entries = new PlanEntry[200];
+        for (int i = 0; i < entries.length; i++) {
+            entries[i] = new PlanEntry("f" + i + ".rrd", "snmp/" + i + "/eth0/mib2-interfaces", "ifInOctets", "count",
+                    EntryClass.MATCHED, Map.of("__name__", "ifInOctets", "resourceId", "r" + i), 1, null);
+        }
+        new DriftGuard(plan(entries), client, 50, 7).checkLive(NOW);
+        List<String> first = List.copyOf(backend.requests());
+        backend.requests().clear();
+        new DriftGuard(plan(entries), client, 50, 7).checkLive(NOW);
+
+        assertThat(first).filteredOn(r -> r.startsWith("GET series")).hasSize(50).doesNotHaveDuplicates();
+        assertThat(backend.requests()).isEqualTo(first);
     }
 }

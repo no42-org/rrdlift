@@ -5,7 +5,6 @@
 package org.no42.rrdlift.cli;
 
 import java.nio.file.Path;
-import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import org.no42.rrdlift.backfill.Backfiller;
@@ -13,9 +12,8 @@ import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.backfill.DriftGuard;
 import org.no42.rrdlift.backfill.RateLimiter;
 import org.no42.rrdlift.opennms.MetaTagConfig;
-import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.prom.PromClient;
-import org.no42.rrdlift.samples.Pass;
 import org.no42.rrdlift.verify.Verifier;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
@@ -63,10 +61,6 @@ public final class BackfillCommand implements Callable<Integer> {
     @Option(names = "--canary", defaultValue = "50", description = "Live series re-read before each pass (0 disables)")
     int canary;
 
-    private static boolean isFailed(Checkpoint.Entry e) {
-        return e != null && e.status() == Checkpoint.Status.FAILED;
-    }
-
     @Override
     public Integer call() {
         try {
@@ -98,7 +92,7 @@ public final class BackfillCommand implements Callable<Integer> {
             PromClient client = connection.client();
             Backfiller backfiller = new Backfiller(client, readerOptions.opener(), checkpoint,
                     new RateLimiter(rate), threads, batchSamples, maxRetries, TimeUnit.NANOSECONDS::sleep, System.out);
-            Plan p = Plan.load(plan);
+            PlanFile p = PlanFile.open(plan);
             DriftGuard.checkConfig(p.snapshot(), opennmsHome == null ? null : MetaTagConfig.load(opennmsHome),
                     skipConfigCheck);
             DriftGuard guard = new DriftGuard(p, client, canary, 1);
@@ -110,15 +104,12 @@ public final class BackfillCommand implements Callable<Integer> {
                 return 2;
             }
             Verifier.Completeness c = Verifier.completeness(p, checkpoint);
-            Map<String, Checkpoint.Entry> recent = checkpoint.load(Pass.RECENT.name());
-            Map<String, Checkpoint.Entry> older = checkpoint.load(Pass.OLDER.name());
-            long failed = c.notDone().stream().filter(f -> isFailed(recent.get(f)) || isFailed(older.get(f))).count();
             System.out.printf("backfill: %d of %d files done in both passes, %d failed, %d samples written this run%n",
-                    c.writableFiles() - c.notDone().size(), c.writableFiles(), failed, o.samples());
-            if (failed > 0) {
+                    c.writableFiles() - c.notDone(), c.writableFiles(), c.failed(), o.samples());
+            if (c.failed() > 0) {
                 System.out.println("backfill: rerun with --retry-failed to retry the failed files");
             }
-            return c.notDone().isEmpty() ? 0 : 1;
+            return c.notDone() == 0 ? 0 : 1;
         } catch (Exception e) {
             System.err.println("backfill: " + e.getMessage());
             return 1;

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.no42.rrdlift.backfill.Checkpoint;
-import org.no42.rrdlift.plan.Plan;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.prom.PromClient;
 import org.no42.rrdlift.verify.Verifier;
 import picocli.CommandLine.Command;
@@ -53,15 +53,15 @@ public final class VerifyCommand implements Callable<Integer> {
             return USAGE;
         }
         try {
-            Plan p = Plan.load(plan);
+            PlanFile p = PlanFile.open(plan);
             Checkpoint checkpoint = new Checkpoint(stateDir);
             Verifier.Completeness c = Verifier.completeness(p, checkpoint);
             System.out.printf("verify: %d files planned, %d done in both passes, %d not done%n",
-                    c.writableFiles(), c.writableFiles() - c.notDone().size(), c.notDone().size());
-            c.notDone().stream().limit(20).forEach(f -> System.out.println("NOT DONE " + f));
-            if (c.notDone().size() > 20) {
+                    c.writableFiles(), c.writableFiles() - c.notDone(), c.notDone());
+            c.firstNotDone().forEach(f -> System.out.println("NOT DONE " + f));
+            if (c.notDone() > c.firstNotDone().size()) {
                 System.out.printf("... and %d more; rerun backfill, with --retry-failed for failed files%n",
-                        c.notDone().size() - 20);
+                        c.notDone() - c.firstNotDone().size());
             }
             if (!c.notMigrated().isEmpty()) {
                 System.out.println("NOT MIGRATED (by plan):");
@@ -78,7 +78,7 @@ public final class VerifyCommand implements Callable<Integer> {
             if (r.onlyMissing()) {
                 System.out.println("verify: every mismatch is a missing sample. " + PromClient.READBACK_HINT);
             }
-            return r.mismatches().isEmpty() && c.notDone().isEmpty() ? 0 : 1;
+            return r.mismatches().isEmpty() && c.notDone() == 0 ? 0 : 1;
         } catch (Exception e) {
             System.err.println("verify: " + e.getMessage());
             return 1;

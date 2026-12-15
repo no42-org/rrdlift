@@ -9,19 +9,19 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.no42.rrdlift.plan.LabelHash;
-import org.no42.rrdlift.plan.Plan;
 import org.no42.rrdlift.plan.PlanEntry;
+import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.prom.PromClient;
 import org.no42.rrdlift.prom.TimeSeries;
 import org.no42.rrdlift.prom.WriteException;
@@ -53,6 +53,8 @@ public final class Backfiller {
     private final RateLimiter.Sleeper backoff;
     private final PrintStream log;
 
+    static final int IN_FLIGHT_PER_THREAD = 4;
+
     /** Runs before each pass; throwing stops the backfill before the pass writes anything. */
     public interface PassGuard {
         void beforePass(Pass pass) throws IOException;
@@ -77,81 +79,90 @@ public final class Backfiller {
         this.log = log;
     }
 
-    public Outcome run(Plan plan, boolean retryFailed) throws IOException, InterruptedException {
-        Map<String, List<PlanEntry>> files = plan.writableByFile();
-        Map<String, String> hashes = new HashMap<>();
-        files.forEach((f, list) -> hashes.put(f, LabelHash.of(list)));
-        List<String> order = new ArrayList<>(files.keySet());
-        order.sort(Comparator.comparing((String f) ->
-                files.get(f).stream().anyMatch(e -> e.entryClass().isOrphan())));
+    /**
+     * Writes both passes of every planned file, reading the plan one file at a time. Files already DONE in the
+     * checkpoint are skipped unless their planned labels changed; with {@code retryFailed} only FAILED files run.
+     */
+    public Outcome run(PlanFile plan, boolean retryFailed) throws IOException, InterruptedException {
         int done = 0;
         int failed = 0;
         long samples = 0;
         for (Pass pass : List.of(Pass.RECENT, Pass.OLDER)) {
             passGuard.beforePass(pass);
             Map<String, Checkpoint.Entry> state = checkpoint.load(pass.name());
-            List<String> todo = order.stream().filter(f -> {
-                Checkpoint.Entry e = state.get(f);
-                if (retryFailed) {
-                    return e != null && e.status() == Checkpoint.Status.FAILED;
-                }
-                return e == null || (e.status() == Checkpoint.Status.DONE && e.labelHash() != null
-                        && !e.labelHash().equals(hashes.get(f)));
-            }).toList();
-            long rewritten = todo.stream().filter(f -> {
-                Checkpoint.Entry e = state.get(f);
-                return e != null && e.status() == Checkpoint.Status.DONE;
-            }).count();
-            if (rewritten > 0) {
-                log.println("backfill: " + rewritten + " files rewritten because their planned labels changed;"
-                        + " series under the old labels remain in the backend");
-            }
             AtomicReference<String> pause = new AtomicReference<>();
             AtomicReference<Throwable> error = new AtomicReference<>();
+            AtomicInteger passDone = new AtomicInteger();
+            AtomicInteger passFailed = new AtomicInteger();
+            AtomicLong passSamples = new AtomicLong();
+            long[] rewritten = {0};
+            // A queue of every file would hold the plan in memory; a few files per thread keep the workers busy.
+            Semaphore slots = new Semaphore(IN_FLIGHT_PER_THREAD * Math.max(1, threads));
             ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, threads));
-            List<Future<Checkpoint.Entry>> futures = new ArrayList<>();
-            for (String file : todo) {
-                futures.add(pool.submit(() -> {
+            try {
+                plan.forEach(group -> {
                     if (pause.get() != null || error.get() != null) {
-                        return null;
+                        return false;
                     }
-                    try {
-                        return processFile(file, files.get(file), pass, hashes.get(file));
-                    } catch (PauseException e) {
-                        pause.compareAndSet(null, e.getMessage()); // before the next task on this thread starts
-                        return null;
-                    } catch (Exception e) {
-                        if (e instanceof InterruptedException) {
-                            Thread.currentThread().interrupt();
+                    List<PlanEntry> writable = group.writable();
+                    if (writable.isEmpty()) {
+                        return true;
+                    }
+                    String file = group.file();
+                    String hash = LabelHash.of(writable);
+                    Checkpoint.Entry last = state.get(file);
+                    boolean todo = retryFailed
+                            ? last != null && last.status() == Checkpoint.Status.FAILED
+                            : last == null || (last.status() == Checkpoint.Status.DONE && last.labelHash() != null
+                                    && !last.labelHash().equals(hash));
+                    if (!todo) {
+                        return true;
+                    }
+                    if (last != null && last.status() == Checkpoint.Status.DONE) {
+                        rewritten[0]++;
+                    }
+                    slots.acquire();
+                    pool.execute(() -> {
+                        try {
+                            if (pause.get() != null || error.get() != null) {
+                                return;
+                            }
+                            Checkpoint.Entry e = processFile(file, writable, pass, hash);
+                            if (e.status() == Checkpoint.Status.DONE) {
+                                passDone.incrementAndGet();
+                                passSamples.addAndGet(e.samples());
+                            } else {
+                                passFailed.incrementAndGet();
+                                log.println("backfill: FAILED " + e.file() + " (" + pass + "): " + e.error());
+                            }
+                        } catch (PauseException e) {
+                            pause.compareAndSet(null, e.getMessage()); // before the next task on this thread starts
+                        } catch (Throwable e) {
+                            if (e instanceof InterruptedException) {
+                                Thread.currentThread().interrupt();
+                            }
+                            error.compareAndSet(null, e); // stop starting files; not a backend outage
+                        } finally {
+                            slots.release();
                         }
-                        error.compareAndSet(null, e); // stop starting files; not a backend outage
-                        return null;
-                    }
-                }));
+                    });
+                    return true;
+                });
+            } finally {
+                pool.shutdown();
+                pool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS);
             }
-            pool.shutdown();
-            for (Future<Checkpoint.Entry> f : futures) {
-                try {
-                    Checkpoint.Entry e = f.get();
-                    if (e == null) {
-                        continue;
-                    }
-                    if (e.status() == Checkpoint.Status.DONE) {
-                        done++;
-                        samples += e.samples();
-                    } else {
-                        failed++;
-                        log.println("backfill: FAILED " + e.file() + " (" + pass + "): " + e.error());
-                    }
-                } catch (ExecutionException ex) {
-                    error.compareAndSet(null, ex.getCause()); // an Error escaped the task
-                }
-            }
-            pool.awaitTermination(1, TimeUnit.MINUTES);
+            done += passDone.get();
+            failed += passFailed.get();
+            samples += passSamples.get();
             Throwable failure = error.get();
             if (failure != null) {
                 String message = failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
                 throw new IOException("backfill aborted: " + message, failure);
+            }
+            if (rewritten[0] > 0) {
+                log.println("backfill: " + rewritten[0] + " files rewritten because their planned labels changed;"
+                        + " series under the old labels remain in the backend");
             }
             log.printf("backfill: pass %s: %d files done, %d failed so far%n", pass, done, failed);
             if (pause.get() != null) {
