@@ -9,11 +9,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.no42.rrdlift.labels.LabelIndex;
-import org.no42.rrdlift.opennms.MetaTagConfig;
 import org.no42.rrdlift.repo.RepositoryWalker;
 import org.no42.rrdlift.repo.WalkResult;
 import org.no42.rrdlift.repo.WorkItem;
-import org.no42.rrdlift.rrd.RrdOpener;
 
 /**
  * A tree written by Horizon 37.0.0 that collected with storeByForeignSource=false, then true, in the 2026-12-15 #7
@@ -21,7 +19,7 @@ import org.no42.rrdlift.rrd.RrdOpener;
  */
 class SwitchedLayoutFixtureTest {
 
-    static final Path ROOT = Path.of("src/test/resources/fixtures/layouts/fs-switch");
+    static final Path ROOT = AliasLayoutFixturesTest.root("fs-switch");
     static final String FS = "snmp/fs/lab/router-a";
 
     @Test
@@ -37,8 +35,7 @@ class SwitchedLayoutFixtureTest {
     @Test
     void historyBeforeTheSwitchKeepsItsOldResourceIdAsAnOrphan() throws Exception {
         LabelIndex live = LabelIndex.load(ROOT.resolve("labels-prometheus.json"));
-        Plan plan = Planner.plan(ROOT.resolve("rrd"), new RrdOpener(RrdOpener.Mode.NATIVE, null), live, null,
-                new PlanOptions(false, false, false, MetaTagConfig.load(ROOT.resolve("opennms")), null));
+        Plan plan = AliasLayoutFixturesTest.plan("fs-switch", live);
 
         assertThat(plan.entries()).filteredOn(e -> !e.resourceId().startsWith("snmp/1/")).hasSize(live.all().size())
                 .allSatisfy(e -> assertThat(e.entryClass()).isEqualTo(EntryClass.MATCHED));
