@@ -88,10 +88,11 @@ public final class PlanFile {
             }
             return;
         }
-        if (!Stamp.of(file).equals(stamp)) {
-            throw changed();
-        }
         try (JsonParser parser = JSON.createParser(file.toFile())) {
+            // Checked after opening, so a replacement just before the open cannot slip past.
+            if (!Stamp.of(file).equals(stamp)) {
+                throw changed();
+            }
             Header header = readHeader(parser, file);
             if (header == null || header.createdAt != createdAt) {
                 throw changed();
@@ -137,7 +138,11 @@ public final class PlanFile {
 
     private record Header(long createdAt, SnapshotInfo snapshot) {}
 
-    /** Size and modification time; rerunning plan replaces the file, which changes the time even at equal size. */
+    /**
+     * Size and modification time. Rerunning plan replaces the file, which changes the time even at equal size where
+     * the file system keeps sub-second times; with whole-second times a same-size plan written in the same second
+     * still goes unnoticed.
+     */
     private record Stamp(long size, long modifiedMs) {
         static Stamp of(Path file) throws IOException {
             return new Stamp(Files.size(file), Files.getLastModifiedTime(file).toMillis());
@@ -150,7 +155,7 @@ public final class PlanFile {
                 || !"format".equals(parser.currentName())) {
             return null;
         }
-        if (parser.nextToken() != JsonToken.VALUE_NUMBER_INT) {
+        if (parser.nextToken() != JsonToken.VALUE_NUMBER_INT || parser.getNumberType() != JsonParser.NumberType.INT) {
             throw new IOException(file + " has plan format \"" + parser.getText() + "\"; this rrdlift reads format "
                     + FORMAT);
         }

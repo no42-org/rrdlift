@@ -111,7 +111,7 @@ class PlanFileTest {
     }
 
     @Test
-    void refusesAPlanReplacedWithTheSameSizeAndCreationTime(@TempDir Path tmp) throws Exception {
+    void refusesAPlanWhoseModificationTimeChanged(@TempDir Path tmp) throws Exception {
         Path file = tmp.resolve("plan.json");
         splitPlan().save(file);
         PlanFile plan = PlanFile.open(file);
@@ -130,6 +130,16 @@ class PlanFileTest {
         assertThatThrownBy(() -> PlanFile.open(file))
                 .isInstanceOf(IOException.class)
                 .hasMessage(file + " has plan format \"two\"; this rrdlift reads format 2");
+    }
+
+    @Test
+    void namesTheFileWhenTheFormatDoesNotFitAnInt(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("plan.json");
+        Files.writeString(file, "{\"format\":99999999999,\"rrdDir\":\"/x\",\"createdAt\":1,\"entries\":[]}");
+
+        assertThatThrownBy(() -> PlanFile.open(file))
+                .isInstanceOf(IOException.class)
+                .hasMessage(file + " has plan format \"99999999999\"; this rrdlift reads format 2");
     }
 
     @Test
