@@ -68,7 +68,7 @@ class VerifierTest {
 
     @Test
     void cleanBackfillVerifies() throws Exception {
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).isEmpty();
         assertThat(r.files()).isEqualTo(3);
         assertThat(r.samples()).isEqualTo(plan.entries().stream()
@@ -78,14 +78,14 @@ class VerifierTest {
     @Test
     void onlyMissingWhenBackendReturnsNothing() throws Exception {
         backend.data().clear();
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).isNotEmpty();
         assertThat(r.onlyMissing()).isTrue();
     }
 
     @Test
     void notOnlyMissingWhenClean() throws Exception {
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).onlyMissing()).isFalse();
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).onlyMissing()).isFalse();
     }
 
     @Test
@@ -95,7 +95,7 @@ class VerifierTest {
         speed.put(first.getKey(), first.getValue() + 1);
         TreeMap<Long, Double> errors = stored("ifInErrors");
         errors.remove(errors.lastKey());
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).onlyMissing()).isFalse();
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).onlyMissing()).isFalse();
     }
 
     @Test
@@ -106,7 +106,7 @@ class VerifierTest {
         TreeMap<Long, Double> errors = stored("ifInErrors");
         errors.remove(errors.lastKey());
 
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).extracting(Verifier.Mismatch::kind).contains("value", "missing");
         assertThat(r.firstMismatches()).filteredOn(m -> m.kind().equals("value")).singleElement()
                 .extracting(Verifier.Mismatch::dsName).isEqualTo("ifSpeed");
@@ -120,9 +120,9 @@ class VerifierTest {
         octets.put(mid, original + 1024);
         assertThat(octets.get(mid)).isNotEqualTo(original);
 
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).firstMismatches())
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
-        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).firstMismatches())
+        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), f -> true).firstMismatches())
                 .filteredOn(m -> "ifHCInOctets".equals(m.dsName())).isEmpty();
     }
 
@@ -132,14 +132,14 @@ class VerifierTest {
         Long mid = octets.keySet().stream().skip(octets.size() / 2).findFirst().orElseThrow();
         octets.put(mid, Double.NaN);
 
-        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), allFiles()).firstMismatches())
+        assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), f -> true).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
     }
 
     @Test
     void reportKeepsTheFirstTwentyMismatchesAndCountsAll() throws Exception {
         backend.data().clear();
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).hasSize(20);
         assertThat(r.mismatchCount()).isEqualTo(r.samples());
         assertThat(r.mismatchesByKind()).containsOnlyKeys("missing");
@@ -157,7 +157,7 @@ class VerifierTest {
         TreeMap<Long, Double> kept = backend.data().get(gauge.labels());
         kept.put(kept.lastKey(), kept.lastEntry().getValue() + 1);
 
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
 
         assertThat(r.firstMismatches()).hasSize(20).allMatch(m -> m.kind().equals("missing"));
         assertThat(r.mismatchesByKind()).containsKeys("missing", "value");
@@ -173,30 +173,29 @@ class VerifierTest {
         backend.data().get(e.labels()).keySet().forEach(t -> conflicting.put(t, -1.0));
         backend.data().put(superset, conflicting);
 
-        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles()).firstMismatches()).isEmpty();
+        assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).firstMismatches()).isEmpty();
     }
 
     @Test
     void selectionIncludesRetriedFiles() throws Exception {
         List<String> files = allFiles();
         Checkpoint empty = new Checkpoint(tmp.resolve("empty"));
-        List<String> sampled = Verifier.select(PlanFile.of(plan), empty, false, 0, 1);
+        List<String> sampled = Verifier.select(PlanFile.of(plan), empty, 0, 1);
         assertThat(sampled).hasSize(1);
-        assertThat(Verifier.select(PlanFile.of(plan), empty, false, 0, 1)).isEqualTo(sampled);
+        assertThat(Verifier.select(PlanFile.of(plan), empty, 0, 1)).isEqualTo(sampled);
         String other = files.stream().filter(f -> !f.equals(sampled.get(0))).findFirst().orElseThrow();
 
         Checkpoint cp = new Checkpoint(tmp.resolve("retried"));
         cp.append(new Checkpoint.Entry(other, "OLDER", Checkpoint.Status.DONE, 1, 3, null));
-        List<String> selected = Verifier.select(PlanFile.of(plan), cp, false, 0, 1);
+        List<String> selected = Verifier.select(PlanFile.of(plan), cp, 0, 1);
         assertThat(selected).hasSize(2).contains(other, sampled.get(0));
-        assertThat(Verifier.select(PlanFile.of(plan), cp, false, 0, 1)).isEqualTo(selected);
+        assertThat(Verifier.select(PlanFile.of(plan), cp, 0, 1)).isEqualTo(selected);
 
         Checkpoint same = new Checkpoint(tmp.resolve("same"));
         same.append(new Checkpoint.Entry(sampled.get(0), "OLDER", Checkpoint.Status.DONE, 1, 3, null));
-        assertThat(Verifier.select(PlanFile.of(plan), same, false, 0, 1)).containsExactly(sampled.get(0));
+        assertThat(Verifier.select(PlanFile.of(plan), same, 0, 1)).containsExactly(sampled.get(0));
 
-        assertThat(Verifier.select(PlanFile.of(plan), cp, true, 0, 1)).containsExactlyInAnyOrderElementsOf(files);
-        assertThat(Verifier.select(PlanFile.of(plan), empty, false, 150, 1)).containsExactlyInAnyOrderElementsOf(files);
+        assertThat(Verifier.select(PlanFile.of(plan), empty, 150, 1)).containsExactlyInAnyOrderElementsOf(files);
     }
 
     @Test
@@ -225,7 +224,7 @@ class VerifierTest {
             raf.seek(24);
             raf.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(-1L).array());
         }
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), allFiles());
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).filteredOn(m -> m.kind().equals("read")).isNotEmpty()
                 .allMatch(m -> m.file().equals(icmp));
         assertThat(r.files()).isEqualTo(3);
@@ -286,13 +285,27 @@ class VerifierTest {
     }
 
     @Test
+    void verifyAllChecksEveryWritableFile() throws Exception {
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
+        assertThat(r.files()).isEqualTo(allFiles().size());
+    }
+
+    @Test
+    void verifyOfEmptyPlanChecksNothing() throws Exception {
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(new Plan("rrd", 1, 0, List.of())),
+                f -> true);
+        assertThat(r.files()).isZero();
+        assertThat(r.mismatchCount()).isZero();
+    }
+
+    @Test
     void verifyChecksOnlyTheSelectedFilesFromAStreamedPlan() throws Exception {
         Path file = tmp.resolve("plan.json");
         plan.save(file);
         String one = allFiles().get(0);
         long planned = plan.entries().stream().filter(e -> one.equals(e.file()) && e.labels() != null).count();
 
-        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.open(file), List.of(one));
+        Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.open(file), one::equals);
 
         assertThat(r.files()).isEqualTo(1);
         assertThat(r.series()).isEqualTo(planned);

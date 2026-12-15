@@ -7,7 +7,6 @@ package org.no42.rrdlift.verify;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -17,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.no42.rrdlift.backfill.Checkpoint;
@@ -137,7 +137,7 @@ public final class Verifier {
         return e != null && e.status() == Checkpoint.Status.DONE && (e.labelHash() == null || e.labelHash().equals(hash));
     }
 
-    public static List<String> select(PlanFile plan, Checkpoint checkpoint, boolean all, double percent, long seed)
+    public static List<String> select(PlanFile plan, Checkpoint checkpoint, double percent, long seed)
             throws IOException, InterruptedException {
         List<String> files = new ArrayList<>();
         plan.forEach(group -> {
@@ -146,9 +146,6 @@ public final class Verifier {
             }
             return true;
         });
-        if (all) {
-            return files;
-        }
         Set<String> known = new HashSet<>(files);
         Set<String> selected = new LinkedHashSet<>();
         for (String pass : List.of(Pass.RECENT.name(), Pass.OLDER.name())) {
@@ -162,18 +159,19 @@ public final class Verifier {
         return List.copyOf(selected);
     }
 
-    /** Checks the planned files named in {@code files}, in plan order. */
-    public Report verify(PlanFile plan, Collection<String> files) throws IOException, InterruptedException {
-        Set<String> wanted = new HashSet<>(files);
+    /** Checks the planned files that {@code wanted} accepts, in plan order. */
+    public Report verify(PlanFile plan, Predicate<String> wanted) throws IOException, InterruptedException {
         Mismatches mismatches = new Mismatches();
-        long[] totals = new long[2]; // series, samples
+        long[] totals = new long[3]; // files, series, samples
         plan.forEach(group -> {
-            if (wanted.contains(group.file())) {
-                check(group.file(), group.writable(), mismatches, totals);
+            List<PlanEntry> writable = group.writable();
+            if (!writable.isEmpty() && wanted.test(group.file())) {
+                totals[0]++;
+                check(group.file(), writable, mismatches, totals);
             }
             return true;
         });
-        return new Report(files.size(), (int) totals[0], totals[1], Map.copyOf(mismatches.byKind),
+        return new Report((int) totals[0], (int) totals[1], totals[2], Map.copyOf(mismatches.byKind),
                 List.copyOf(mismatches.first));
     }
 
@@ -194,8 +192,8 @@ public final class Verifier {
             if (s == null || s.size() == 0) {
                 continue;
             }
-            totals[0]++;
-            totals[1] += s.size();
+            totals[1]++;
+            totals[2] += s.size();
             Map<Long, Double> actual;
             try {
                 actual = readBack(entry.labels(), s.timesMs()[0] / 1000, rrd.lastUpdate());

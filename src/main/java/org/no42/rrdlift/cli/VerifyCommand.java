@@ -5,8 +5,9 @@
 package org.no42.rrdlift.cli;
 
 import java.nio.file.Path;
-import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 import org.no42.rrdlift.backfill.Checkpoint;
 import org.no42.rrdlift.plan.PlanFile;
 import org.no42.rrdlift.prom.PromClient;
@@ -68,8 +69,8 @@ public final class VerifyCommand implements Callable<Integer> {
                 c.notMigrated().forEach((cls, n) -> System.out.printf("  %s %d%n", cls, n));
                 System.out.println("  see not-migrated.txt from plan for the list");
             }
-            List<String> files = Verifier.select(p, checkpoint, all, percent, seed);
-            Verifier.Report r = new Verifier(connection.client(), readerOptions.opener(), tolerance).verify(p, files);
+            Predicate<String> wanted = all ? f -> true : Set.copyOf(Verifier.select(p, checkpoint, percent, seed))::contains;
+            Verifier.Report r = new Verifier(connection.client(), readerOptions.opener(), tolerance).verify(p, wanted);
             r.firstMismatches().forEach(m -> System.out.printf(
                     "MISMATCH %s %s at %d: %s expected=%s actual=%s%n",
                     m.file(), m.dsName(), m.timeMs(), m.kind(), m.expected(), m.actual()));
