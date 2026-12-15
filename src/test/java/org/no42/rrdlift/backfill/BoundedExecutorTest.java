@@ -91,7 +91,7 @@ class BoundedExecutorTest {
         Thread closer = start(executor::close, thrown);
         awaitBlocked(closer);
         closer.interrupt();
-        TimeUnit.MILLISECONDS.sleep(100);
+        TimeUnit.MILLISECONDS.sleep(500); // lets the interrupted thread drop the queue before the running task ends
         running.release.countDown();
         closer.join(5000);
 
@@ -114,7 +114,7 @@ class BoundedExecutorTest {
         Thread submitter = start(() -> executor.submit(() -> queuedRan.set(true)), thrown);
         awaitBlocked(submitter);
         submitter.interrupt();
-        TimeUnit.MILLISECONDS.sleep(100);
+        TimeUnit.MILLISECONDS.sleep(500); // lets the interrupted thread drop the queue before the running task ends
         running.release.countDown();
         submitter.join(5000);
 

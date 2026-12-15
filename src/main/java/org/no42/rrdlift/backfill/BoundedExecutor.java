@@ -27,7 +27,7 @@ final class BoundedExecutor implements AutoCloseable {
         slots = new Semaphore(limit);
     }
 
-    /** Starts {@code task} once fewer than {@code limit} tasks are queued or running; blocks until then. */
+    /** Hands {@code task} to the threads once fewer than {@code limit} tasks are queued or running; blocks until then. */
     void submit(Runnable task) throws InterruptedException {
         try {
             slots.acquire();
@@ -35,13 +35,18 @@ final class BoundedExecutor implements AutoCloseable {
             abort();
             throw e;
         }
-        pool.execute(() -> {
-            try {
-                task.run();
-            } finally {
-                slots.release();
-            }
-        });
+        try {
+            pool.execute(() -> {
+                try {
+                    task.run();
+                } finally {
+                    slots.release();
+                }
+            });
+        } catch (RuntimeException e) {
+            slots.release(); // rejected once an interrupt shut the pool down
+            throw e;
+        }
     }
 
     /** Waits until every submitted task has run. */
