@@ -5,8 +5,10 @@
 package org.no42.rrdlift.backfill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -137,5 +139,24 @@ class BoundedExecutorTest {
         assertThat(second.isAlive()).isFalse();
         assertThat(thrown.get()).isNull();
         executor.close();
+    }
+
+    @Test
+    void submitAfterAnInterruptIsRejectedWithoutBlocking() throws Exception {
+        BoundedExecutor executor = new BoundedExecutor(1, 1);
+        Blocker running = new Blocker();
+        executor.submit(running);
+        running.started.await();
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        Thread submitter = start(() -> executor.submit(() -> { }), thrown);
+        awaitBlocked(submitter);
+        submitter.interrupt();
+        TimeUnit.MILLISECONDS.sleep(500);
+        running.release.countDown();
+        submitter.join(5000);
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> executor.submit(() -> { })).isInstanceOf(RejectedExecutionException.class);
+        }
     }
 }
