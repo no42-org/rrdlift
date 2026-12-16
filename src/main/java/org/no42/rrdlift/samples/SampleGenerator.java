@@ -75,12 +75,15 @@ public final class SampleGenerator {
         return selected;
     }
 
-    /** Earliest row end time among the archives the generator uses; Long.MAX_VALUE if there are none. */
-    public static long oldestRowTime(RrdFile rrd) {
+    /**
+     * Earliest time a generated sample can have, in epoch seconds: the start of the oldest row among the archives the
+     * generator uses. Counters write a sample there. Long.MAX_VALUE if there are no rows.
+     */
+    public static long oldestSampleTime(RrdFile rrd) {
         long oldest = Long.MAX_VALUE;
         for (Archive a : selectArchives(rrd)) {
             if (a.rows().length > 0) {
-                oldest = Math.min(oldest, a.rowTime(0, rrd.step(), rrd.lastUpdate()));
+                oldest = Math.min(oldest, a.rowTime(0, rrd.step(), rrd.lastUpdate()) - rrd.step() * a.pdpPerRow());
             }
         }
         return oldest;

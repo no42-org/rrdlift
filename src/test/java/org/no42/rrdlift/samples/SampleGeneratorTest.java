@@ -129,7 +129,7 @@ class SampleGeneratorTest {
         assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).isEqualTo(merged(
                 filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L - 1200, 2400, 2.3),
                 Map.of(L - 900, 1.1, L - 600, 1.2, L - 300, 1.3, L, 1.4)));
-        assertThat(SampleGenerator.oldestRowTime(rrd)).isEqualTo(L - 7200);
+        assertThat(SampleGenerator.oldestSampleTime(rrd)).isEqualTo(L - 10800);
     }
 
     @Test
@@ -238,6 +238,19 @@ class SampleGeneratorTest {
         Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(ds));
         assertThat(p).containsKeys(coverageStart, hourBefore);
         assertThat(p.get(coverageStart) - p.get(hourBefore)).isGreaterThan(0);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.no42.rrdlift.rrd.Fixtures#ARCHES")
+    void oldestSampleTimeIsNoLaterThanAnySample(String arch) throws Exception {
+        RrdFile rrd = fixture(arch, "grp");
+        long oldest = Long.MAX_VALUE;
+        for (Series s : SampleGenerator.generate(rrd, Pass.ALL)) {
+            if (s.size() > 0) {
+                oldest = Math.min(oldest, s.timesMs()[0] / 1000);
+            }
+        }
+        assertThat(SampleGenerator.oldestSampleTime(rrd)).isLessThanOrEqualTo(oldest);
     }
 
     @ParameterizedTest
