@@ -8,7 +8,9 @@ package org.no42.rrdlift.samples;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.no42.rrdlift.rrd.Archive;
@@ -56,6 +58,47 @@ public final class SampleGenerator {
                     ? counter(rrd, ds, i, intervals)
                     : gauge(i, rrd.step(), intervals);
             out.add(toSeries(ds, points, pass, rrd.lastUpdate()));
+        }
+        return out;
+    }
+
+    /** How many samples generate(rrd, Pass.ALL) yields for one data source, and the oldest one's epoch second. */
+    public record SampleCount(long samples, long firstSec) {}
+
+    /**
+     * Per supported data source, by name: what generate(rrd, Pass.ALL) would yield, without building the samples.
+     * firstSec is Long.MAX_VALUE when there are none.
+     */
+    public static Map<String, SampleCount> count(RrdFile rrd) {
+        List<Interval> intervals = stitch(rrd);
+        long step = rrd.step();
+        Map<String, SampleCount> out = new LinkedHashMap<>();
+        for (int i = 0; i < rrd.dataSources().size(); i++) {
+            DataSource ds = rrd.dataSources().get(i);
+            if (!supported(ds)) {
+                continue;
+            }
+            long n = 0;
+            long oldest = Long.MAX_VALUE;
+            if (ds.isCounter() && !intervals.isEmpty() && !Double.isNaN(ds.lastValue())) {
+                n = 1;
+                oldest = rrd.lastUpdate();
+            }
+            for (Interval iv : intervals) {
+                if (Double.isNaN(iv.values()[i])) {
+                    continue;
+                }
+                long perStep = (iv.span() + step - 1) / step;
+                if (ds.isCounter()) {
+                    // the row end is the sample the newer row (or the last update) already wrote, if they meet
+                    n += perStep + 1 - (iv.end() == oldest ? 1 : 0);
+                    oldest = iv.end() - iv.span();
+                } else {
+                    n += perStep;
+                    oldest = iv.end() - (perStep - 1) * step;
+                }
+            }
+            out.put(ds.name(), new SampleCount(n, n == 0 ? Long.MAX_VALUE : oldest));
         }
         return out;
     }

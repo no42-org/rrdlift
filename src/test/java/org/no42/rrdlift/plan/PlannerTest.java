@@ -18,7 +18,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.repo.TestRepos;
 import org.no42.rrdlift.rrd.Fixtures;
+import org.no42.rrdlift.rrd.RrdFile;
 import org.no42.rrdlift.rrd.RrdOpener;
+import org.no42.rrdlift.samples.Pass;
+import org.no42.rrdlift.samples.SampleGenerator;
+import org.no42.rrdlift.samples.Series;
 
 class PlannerTest {
 
@@ -64,6 +68,25 @@ class PlannerTest {
         assertThat(plan.entries()).hasSize(10); // 8 grp + icmp + node-empty x
         assertThat(plan.oldestSampleSec()).isPositive();
         assertThat(plan.writableByFile()).hasSize(3);
+    }
+
+    @Test
+    void planSampleTotalsMatchGeneratedSamples(@TempDir Path tmp) throws Exception {
+        Plan plan = Planner.plan(TestRepos.create(tmp), OPENER, live(), opennms(), false);
+        long oldest = Long.MAX_VALUE;
+        for (PlanEntry e : plan.entries()) {
+            if (e.dsName() == null || e.entryClass() == EntryClass.SKIPPED) {
+                continue;
+            }
+            RrdFile rrd = OPENER.open(Path.of(e.file()));
+            Series s = SampleGenerator.generate(rrd, Pass.ALL).stream()
+                    .filter(g -> g.dsName().equals(e.dsName())).findFirst().orElseThrow();
+            assertThat(e.samples()).as(e.file() + " " + e.dsName()).isEqualTo(s.size());
+            if (e.labels() != null && s.size() > 0) {
+                oldest = Math.min(oldest, s.timesMs()[0] / 1000);
+            }
+        }
+        assertThat(plan.oldestSampleSec()).isEqualTo(oldest == Long.MAX_VALUE ? 0 : oldest);
     }
 
     @Test
