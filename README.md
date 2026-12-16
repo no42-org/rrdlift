@@ -184,7 +184,8 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    For counters the allowed delta error is the tolerance times the counter value.
    VictoriaMetrics needs `--tolerance 1e-11`.
    A backfill finished by an rrdlift build from before 2026-12-16 holds one sample per coarse row.
-   Verify reports the missing ones. Rerun `backfill` with a fresh `--state-dir` to write them, and pass the same `--state-dir` to `verify`.
+   Verify reports the missing ones.
+   Rerun `backfill` with a fresh `--state-dir` to write them, and pass the same `--state-dir` to `verify`.
 8. Run `rrdlift verify --plan plan.json --read-url http://prometheus:9090 --all`.
    Cutover is complete when it exits 0.
    By default verify samples only 1% of files plus every file that needed a retry.
@@ -205,7 +206,7 @@ Peak heap after garbage collection, measured with 8 data sources per file and a 
 | 1,000,000 | 13.5 GiB | 22.1 GiB | `28g` |
 
 At 1,000,000 files `backfill` peaked at 260 MiB and `verify` at 672 MiB, so `-Xmx2g` is enough for both.
-Since coarse rows are written at the base step, `backfill` peaked at 351 MiB at 10,000 files, up from 16 MiB.
+Since coarse rows are written at the base step, `backfill` peaked at 351 MiB and `verify` at 557 MiB at 10,000 files, with `-Xmx2g`.
 Each pass reads `plan.json` again: 43 s for an 8.7 GB plan.
 A `plan.json` written by an older rrdlift is loaded whole and needs about four times its size in heap.
 Rerun `plan` to get a plan that streams.
