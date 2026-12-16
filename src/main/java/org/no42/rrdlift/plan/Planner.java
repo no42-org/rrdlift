@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -21,9 +20,8 @@ import org.no42.rrdlift.repo.WorkItem;
 import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.RrdFile;
 import org.no42.rrdlift.rrd.RrdOpener;
-import org.no42.rrdlift.samples.Pass;
 import org.no42.rrdlift.samples.SampleGenerator;
-import org.no42.rrdlift.samples.Series;
+import org.no42.rrdlift.samples.SampleGenerator.SampleCount;
 
 /** Decides, for every data source in the repository, which labels (if any) its history is written with. */
 public final class Planner {
@@ -56,12 +54,10 @@ public final class Planner {
         for (WorkItem item : walk.items()) {
             String file = item.file().toString();
             RrdFile rrd;
-            Map<String, Series> series = new HashMap<>();
+            Map<String, SampleCount> counts;
             try {
                 rrd = opener.open(item.file());
-                for (Series s : SampleGenerator.generate(rrd, Pass.ALL)) {
-                    series.put(s.dsName(), s);
-                }
+                counts = SampleGenerator.count(rrd);
             } catch (IOException | RuntimeException e) {
                 String note = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
                 entries.add(new PlanEntry(file, item.resourceId(), null, null, EntryClass.FAILED_READ, null, 0, note));
@@ -75,9 +71,9 @@ public final class Planner {
                     continue;
                 }
                 String mtype = ds.isCounter() ? "count" : "gauge";
-                Series s = series.get(ds.name());
-                long samples = s == null ? 0 : s.size();
-                long first = s != null && s.size() > 0 ? s.timesMs()[0] / 1000 : Long.MAX_VALUE;
+                SampleCount c = counts.get(ds.name());
+                long samples = c == null ? 0 : c.samples();
+                long first = c == null ? Long.MAX_VALUE : c.firstSec();
                 SeriesKey key = SeriesKey.forDataSource(item.resourceId(), ds.name());
                 List<Map<String, String>> matches = live.lookup(key);
                 List<Map<String, String>> exported = matches.isEmpty() && opennms != null ? opennms.lookup(key) : List.of();
