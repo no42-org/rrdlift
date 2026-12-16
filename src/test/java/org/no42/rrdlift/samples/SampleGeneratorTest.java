@@ -49,6 +49,24 @@ class SampleGeneratorTest {
                 new Archive("MAX", 12, 0.5, column(new double[] {99, 99, 99}))));
     }
 
+    /** Gauge samples every 300 s over (end - span, end] with value v, as a time-to-value map. */
+    static Map<Long, Double> filled(long end, long span, double v) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (long t = end - span + 300; t <= end; t += 300) {
+            m.put(t, v);
+        }
+        return m;
+    }
+
+    @SafeVarargs
+    static Map<Long, Double> merged(Map<Long, Double>... parts) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (Map<Long, Double> part : parts) {
+            m.putAll(part);
+        }
+        return m;
+    }
+
     static double[][] column(double[] v) {
         double[][] rows = new double[v.length][];
         for (int i = 0; i < v.length; i++) {
@@ -62,9 +80,36 @@ class SampleGeneratorTest {
         RrdFile rrd = synthetic("GAUGE", 5, 0, L, new double[] {1.1, 1.2, 1.3, 1.4}, new double[] {2.1, 2.2, 2.3});
         Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
         assertThat(s.counter()).isFalse();
-        assertThat(points(s)).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2),
-                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+        assertThat(points(s)).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L - 1200, 2400, 2.3),
+                Map.of(L - 900, 1.1, L - 600, 1.2, L - 300, 1.3, L, 1.4)));
+        assertThat(s.size()).isEqualTo(36);
+    }
+
+    @Test
+    void fillsHourlyGaugeRowsAtTheBaseStep() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        assertThat(p).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L, 3600, 2.3)));
+        assertThat(p.keySet().iterator().next()).isEqualTo(L - 10500);
+    }
+
+    @Test
+    void fillsDailyGaugeRowsAtTheBaseStep() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 288, 0.5, column(new double[] {3.0})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        long dayEnd = L - L % 86400; // a 1-day row ends on a multiple of its span
+        assertThat(p).hasSize(288).isEqualTo(filled(dayEnd, 86400, 3.0));
+        assertThat(p.keySet().iterator().next()).isEqualTo(dayEnd - 86100);
+    }
+
+    @Test
+    void unknownGaugeRowWritesNothing() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, NaN, 2.3})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        assertThat(p).isEqualTo(merged(filled(L - 7200, 3600, 2.1), filled(L, 3600, 2.3)));
+        assertThat(p.keySet()).noneMatch(t -> t > L - 7200 && t <= L - 3600);
     }
 
     /** One GAUGE data source updated at L, with the given archives. */
@@ -81,9 +126,9 @@ class SampleGeneratorTest {
                 new Archive("HWPREDICT", 1, 0, column(prediction)),
                 new Archive("DEVPREDICT", 1, 0, column(prediction)),
                 new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
-        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2),
-                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L - 1200, 2400, 2.3),
+                Map.of(L - 900, 1.1, L - 600, 1.2, L - 300, 1.3, L, 1.4)));
         assertThat(SampleGenerator.oldestRowTime(rrd)).isEqualTo(L - 7200);
     }
 
@@ -111,8 +156,8 @@ class SampleGeneratorTest {
         RrdFile rrd = gaugeFile(
                 new Archive("HWPREDICT", 1, 0, column(new double[] {77, 77, 77, 77})),
                 new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
-        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2), Map.entry(L, 2.3));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L, 3600, 2.3)));
     }
 
     @Test
