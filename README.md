@@ -36,6 +36,9 @@ rrdlift then copies the history out of `share/rrd` in the background.
 Counters are written as synthetic raw counters anchored on the last reading, so `rate()` over the backfilled range returns the rates RRD stored.
 The finest resolution comes from the longest one-step AVERAGE, MIN, MAX, LAST, FIRST or TOTAL archive, never from a Holt-Winters archive such as HWPREDICT.
 Only AVERAGE archives are used beyond the finest resolution; the 1-day MIN and MAX archives are not migrated.
+Rows coarser than the base step are written once per base step across their interval: gauges with the row's value, counters rising at the row's rate.
+OpenNMS reads gauges with a 5-minute lookback and counters with `rate()` over 2.1 steps, so one sample per hour or day would not show in its graphs at a fine step.
+With the default OpenNMS archives this writes about 105,000 samples per data source for a year of history.
 
 ### Precision note
 
@@ -180,6 +183,8 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
    `--tolerance` is relative.
    For counters the allowed delta error is the tolerance times the counter value.
    VictoriaMetrics needs `--tolerance 1e-11`.
+   A backfill finished by an rrdlift build from before 2026-12-16 holds one sample per coarse row.
+   Verify reports the missing ones. Rerun `backfill` with a fresh `--state-dir` to write them, and pass the same `--state-dir` to `verify`.
 8. Run `rrdlift verify --plan plan.json --read-url http://prometheus:9090 --all`.
    Cutover is complete when it exits 0.
    By default verify samples only 1% of files plus every file that needed a retry.
