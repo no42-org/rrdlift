@@ -72,8 +72,8 @@ public final class Planner {
                 }
                 String mtype = ds.isCounter() ? "count" : "gauge";
                 SampleCount c = counts.get(ds.name());
-                long samples = c == null ? 0 : c.samples();
-                long first = c == null ? Long.MAX_VALUE : c.firstSec();
+                long samples = c.samples();
+                long first = c.firstSec();
                 SeriesKey key = SeriesKey.forDataSource(item.resourceId(), ds.name());
                 List<Map<String, String>> matches = live.lookup(key);
                 List<Map<String, String>> exported = matches.isEmpty() && opennms != null ? opennms.lookup(key) : List.of();

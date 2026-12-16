@@ -15,14 +15,14 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.no42.rrdlift.rrd.RrdFile;
-import org.no42.rrdlift.samples.Pass;
-import org.no42.rrdlift.samples.SampleGenerator;
-import org.no42.rrdlift.samples.Series;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.repo.TestRepos;
 import org.no42.rrdlift.rrd.Fixtures;
+import org.no42.rrdlift.rrd.RrdFile;
 import org.no42.rrdlift.rrd.RrdOpener;
+import org.no42.rrdlift.samples.Pass;
+import org.no42.rrdlift.samples.SampleGenerator;
+import org.no42.rrdlift.samples.Series;
 
 class PlannerTest {
 

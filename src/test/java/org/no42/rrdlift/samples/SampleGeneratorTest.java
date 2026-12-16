@@ -341,9 +341,10 @@ class SampleGeneratorTest {
     }
 
     static Stream<Path> layoutFixtures() throws Exception {
-        return Files.walk(Path.of("src/test/resources/fixtures/layouts"))
-                .filter(p -> p.toString().endsWith(".rrd") || p.toString().endsWith(".jrb"))
-                .sorted().toList().stream();
+        try (Stream<Path> files = Files.walk(Path.of("src/test/resources/fixtures/layouts"))) {
+            return files.filter(p -> p.toString().endsWith(".rrd") || p.toString().endsWith(".jrb"))
+                    .sorted().toList().stream();
+        }
     }
 
     @ParameterizedTest
