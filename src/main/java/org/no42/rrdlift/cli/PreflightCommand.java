@@ -70,7 +70,7 @@ public final class PreflightCommand implements Callable<Integer> {
         long oldest = Long.MAX_VALUE;
         for (WorkItem item : RepositoryWalker.walk(rrdDir).items()) {
             try {
-                oldest = Math.min(oldest, SampleGenerator.oldestRowTime(opener.open(item.file())));
+                oldest = Math.min(oldest, SampleGenerator.oldestSampleTime(opener.open(item.file())));
             } catch (IOException | RuntimeException e) {
                 String msg = e.getMessage();
                 System.err.println("preflight: skipping " + item.file() + ": " + (msg != null ? msg : e.getClass().getSimpleName()));

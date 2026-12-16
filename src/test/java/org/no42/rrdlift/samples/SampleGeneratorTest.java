@@ -49,6 +49,33 @@ class SampleGeneratorTest {
                 new Archive("MAX", 12, 0.5, column(new double[] {99, 99, 99}))));
     }
 
+    /** Gauge samples every 300 s over (end - span, end] with value v, as a time-to-value map. */
+    static Map<Long, Double> filled(long end, long span, double v) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (long t = end - span + 300; t <= end; t += 300) {
+            m.put(t, v);
+        }
+        return m;
+    }
+
+    /** Counter samples every 300 s over [end - span, end], falling by rate per second from cEnd at end. */
+    static Map<Long, Double> ramp(long end, long span, double cEnd, double rate) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (long t = end - span; t <= end; t += 300) {
+            m.put(t, cEnd - rate * (end - t));
+        }
+        return m;
+    }
+
+    @SafeVarargs
+    static Map<Long, Double> merged(Map<Long, Double>... parts) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (Map<Long, Double> part : parts) {
+            m.putAll(part);
+        }
+        return m;
+    }
+
     static double[][] column(double[] v) {
         double[][] rows = new double[v.length][];
         for (int i = 0; i < v.length; i++) {
@@ -62,9 +89,36 @@ class SampleGeneratorTest {
         RrdFile rrd = synthetic("GAUGE", 5, 0, L, new double[] {1.1, 1.2, 1.3, 1.4}, new double[] {2.1, 2.2, 2.3});
         Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
         assertThat(s.counter()).isFalse();
-        assertThat(points(s)).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2),
-                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
+        assertThat(points(s)).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L - 1200, 2400, 2.3),
+                Map.of(L - 900, 1.1, L - 600, 1.2, L - 300, 1.3, L, 1.4)));
+        assertThat(s.size()).isEqualTo(36);
+    }
+
+    @Test
+    void fillsHourlyGaugeRowsAtTheBaseStep() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        assertThat(p).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L, 3600, 2.3)));
+        assertThat(p.keySet().iterator().next()).isEqualTo(L - 10500);
+    }
+
+    @Test
+    void fillsDailyGaugeRowsAtTheBaseStep() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 288, 0.5, column(new double[] {3.0})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        long dayEnd = L - L % 86400; // a 1-day row ends on a multiple of its span
+        assertThat(p).hasSize(288).isEqualTo(filled(dayEnd, 86400, 3.0));
+        assertThat(p.keySet().iterator().next()).isEqualTo(dayEnd - 86100);
+    }
+
+    @Test
+    void unknownGaugeRowWritesNothing() {
+        RrdFile rrd = gaugeFile(new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, NaN, 2.3})));
+        Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(0));
+        assertThat(p).isEqualTo(merged(filled(L - 7200, 3600, 2.1), filled(L, 3600, 2.3)));
+        assertThat(p.keySet()).noneMatch(t -> t > L - 7200 && t <= L - 3600);
     }
 
     /** One GAUGE data source updated at L, with the given archives. */
@@ -81,10 +135,10 @@ class SampleGeneratorTest {
                 new Archive("HWPREDICT", 1, 0, column(prediction)),
                 new Archive("DEVPREDICT", 1, 0, column(prediction)),
                 new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
-        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2),
-                Map.entry(L - 900, 1.1), Map.entry(L - 600, 1.2), Map.entry(L - 300, 1.3), Map.entry(L, 1.4));
-        assertThat(SampleGenerator.oldestRowTime(rrd)).isEqualTo(L - 7200);
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L - 1200, 2400, 2.3),
+                Map.of(L - 900, 1.1, L - 600, 1.2, L - 300, 1.3, L, 1.4)));
+        assertThat(SampleGenerator.oldestSampleTime(rrd)).isEqualTo(L - 10800);
     }
 
     @Test
@@ -111,8 +165,8 @@ class SampleGeneratorTest {
         RrdFile rrd = gaugeFile(
                 new Archive("HWPREDICT", 1, 0, column(new double[] {77, 77, 77, 77})),
                 new Archive("AVERAGE", 12, 0.5, column(new double[] {2.1, 2.2, 2.3})));
-        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).containsExactly(
-                Map.entry(L - 7200, 2.1), Map.entry(L - 3600, 2.2), Map.entry(L, 2.3));
+        assertThat(points(SampleGenerator.generate(rrd, Pass.ALL).get(0))).isEqualTo(merged(
+                filled(L - 7200, 3600, 2.1), filled(L - 3600, 3600, 2.2), filled(L, 3600, 2.3)));
     }
 
     @Test
@@ -121,10 +175,27 @@ class SampleGeneratorTest {
                 new double[] {1, 2, NaN, 4}, new double[] {0.5, 0.25, 7});
         Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
         assertThat(s.counter()).isTrue();
-        assertThat(points(s)).containsExactly(
-                Map.entry(L - 10800, -11650.0), Map.entry(L - 7200, -9850.0), Map.entry(L - 3600, -8950.0),
-                Map.entry(L - 1200, 7850.0), Map.entry(L - 900, 8150.0), Map.entry(L - 600, 8750.0),
-                Map.entry(L - 300, 8750.0), Map.entry(L, 9950.0), Map.entry(L + 100, 10000.0));
+        // Row boundaries: L - 10800 -11650, L - 7200 -9850, L - 3600 -8950, L - 1200 7850, L - 900 8150,
+        // L - 600 8750, L - 300 8750, L 9950, anchor L + 100 10000. Coarse rows fill every 300 s in between.
+        assertThat(points(s)).isEqualTo(merged(
+                ramp(L - 7200, 3600, -9850, 0.5), ramp(L - 3600, 3600, -8950, 0.25), ramp(L - 1200, 2400, 7850, 7),
+                ramp(L - 900, 300, 8150, 1), ramp(L - 600, 300, 8750, 2), ramp(L, 300, 9950, 4),
+                Map.of(L + 100, 10000.0)));
+    }
+
+    @Test
+    void fillsDailyCounterRowsAtTheBaseStep() {
+        long dayEnd = L - L % 86400;
+        DataSource ds = new DataSource("x", "COUNTER", 600, 0, NaN, NaN, NaN, 0);
+        RrdFile rrd = new RrdFile("0003", 300, dayEnd, List.of(ds), List.of(
+                new Archive("AVERAGE", 288, 0.5, column(new double[] {2.0}))));
+        Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
+        assertThat(s.size()).isEqualTo(289);
+        assertThat(s.timesMs()[0]).isEqualTo((dayEnd - 86400) * 1000);
+        for (int i = 1; i < s.size(); i++) {
+            assertThat(s.timesMs()[i] - s.timesMs()[i - 1]).isEqualTo(300_000);
+            assertThat(s.values()[i] - s.values()[i - 1]).isEqualTo(600.0);
+        }
     }
 
     @Test
@@ -154,6 +225,9 @@ class SampleGeneratorTest {
         RrdFile rrd = fixture(arch, "grp");
         List<Series> series = SampleGenerator.generate(rrd, Pass.ALL);
         List<String> raw = Files.readAllLines(Fixtures.path(arch, "grp.raw"));
+        // Filled coarse rows are also 300 s apart but carry the row's average rate, so compare the finest archive only.
+        Archive finest = SampleGenerator.selectArchives(rrd).get(0);
+        long fineStart = finest.rowTime(0, rrd.step(), rrd.lastUpdate()) - rrd.step();
         // fields: t, ifInOctets(32-bit), ifOutOctets, ifHCInOctets, ifHCOutOctets, ifInErrors, ifInDiscards, ...
         for (int ds : new int[] {0, 2, 4}) {
             Map<Long, Double> p = points(series.get(ds));
@@ -164,7 +238,7 @@ class SampleGeneratorTest {
                 String[] cur = raw.get(i).split(":");
                 long t0 = Long.parseLong(prev[0]);
                 long t1 = Long.parseLong(cur[0]);
-                if (t1 - t0 != 300 || !p.containsKey(t0) || !p.containsKey(t1)) {
+                if (t0 < fineStart || t1 - t0 != 300 || !p.containsKey(t0) || !p.containsKey(t1)) {
                     continue;
                 }
                 BigInteger d = new BigInteger(cur[ds + 1]).subtract(new BigInteger(prev[ds + 1]));
@@ -193,6 +267,19 @@ class SampleGeneratorTest {
         Map<Long, Double> p = points(SampleGenerator.generate(rrd, Pass.ALL).get(ds));
         assertThat(p).containsKeys(coverageStart, hourBefore);
         assertThat(p.get(coverageStart) - p.get(hourBefore)).isGreaterThan(0);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.no42.rrdlift.rrd.Fixtures#ARCHES")
+    void oldestSampleTimeIsNoLaterThanAnySample(String arch) throws Exception {
+        RrdFile rrd = fixture(arch, "grp");
+        long oldest = Long.MAX_VALUE;
+        for (Series s : SampleGenerator.generate(rrd, Pass.ALL)) {
+            if (s.size() > 0) {
+                oldest = Math.min(oldest, s.timesMs()[0] / 1000);
+            }
+        }
+        assertThat(SampleGenerator.oldestSampleTime(rrd)).isLessThanOrEqualTo(oldest);
     }
 
     @ParameterizedTest

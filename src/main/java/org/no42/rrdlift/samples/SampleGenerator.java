@@ -15,7 +15,11 @@ import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.RrdFile;
 
-/** Turns RRD archives into gauge samples or synthetic raw counter samples. */
+/**
+ * Turns RRD archives into gauge samples or synthetic raw counter samples. A row coarser than the base step is written
+ * once per base step across its interval. OpenNMS reads gauges with a 5-minute lookback and counters with rate() over
+ * 2.1 steps, so one sample per hour or day would not show in graphs at a fine step.
+ */
 public final class SampleGenerator {
 
     /**
@@ -31,7 +35,7 @@ public final class SampleGenerator {
      * One consolidated interval (end - span, end]. A partial interval is the part of a coarse row that a finer
      * archive does not cover: it keeps the row's values but ends at the finer archive's start.
      */
-    private record Interval(long end, long span, double[] values, boolean partial) {}
+    private record Interval(long end, long span, double[] values) {}
 
     public static boolean supported(DataSource ds) {
         return switch (ds.type()) {
@@ -50,7 +54,7 @@ public final class SampleGenerator {
             }
             Points points = ds.isCounter()
                     ? counter(rrd, ds, i, intervals)
-                    : gauge(i, intervals);
+                    : gauge(i, rrd.step(), intervals);
             out.add(toSeries(ds, points, pass, rrd.lastUpdate()));
         }
         return out;
@@ -71,12 +75,15 @@ public final class SampleGenerator {
         return selected;
     }
 
-    /** Earliest row end time among the archives the generator uses; Long.MAX_VALUE if there are none. */
-    public static long oldestRowTime(RrdFile rrd) {
+    /**
+     * Earliest time a generated sample can have, in epoch seconds: the start of the oldest row among the archives the
+     * generator uses. Counters write a sample there. Long.MAX_VALUE if there are no rows.
+     */
+    public static long oldestSampleTime(RrdFile rrd) {
         long oldest = Long.MAX_VALUE;
         for (Archive a : selectArchives(rrd)) {
             if (a.rows().length > 0) {
-                oldest = Math.min(oldest, a.rowTime(0, rrd.step(), rrd.lastUpdate()));
+                oldest = Math.min(oldest, a.rowTime(0, rrd.step(), rrd.lastUpdate()) - rrd.step() * a.pdpPerRow());
             }
         }
         return oldest;
@@ -91,9 +98,9 @@ public final class SampleGenerator {
             for (int j = a.rows().length - 1; j >= 0; j--) {
                 long t = a.rowTime(j, rrd.step(), rrd.lastUpdate());
                 if (t <= coverageStart) {
-                    out.add(new Interval(t, span, a.rows()[j], false));
+                    out.add(new Interval(t, span, a.rows()[j]));
                 } else if (t - span < coverageStart) {
-                    out.add(new Interval(coverageStart, coverageStart - (t - span), a.rows()[j], true));
+                    out.add(new Interval(coverageStart, coverageStart - (t - span), a.rows()[j]));
                 }
             }
             if (a.rows().length > 0) {
@@ -103,19 +110,30 @@ public final class SampleGenerator {
         return out;
     }
 
-    private static Points gauge(int ds, List<Interval> intervals) {
-        Points points = new Points(intervals.size());
+    private static Points gauge(int ds, long step, List<Interval> intervals) {
+        long capacity = 0;
+        for (Interval iv : intervals) {
+            capacity += iv.span() / step;
+        }
+        Points points = new Points(Math.toIntExact(capacity));
         for (Interval iv : intervals) {
             double v = iv.values()[ds];
-            if (!iv.partial() && !Double.isNaN(v)) {
-                points.add(iv.end(), v);
+            if (!Double.isNaN(v)) {
+                for (long t = iv.end(); t > iv.end() - iv.span(); t -= step) {
+                    points.add(t, v);
+                }
             }
         }
         return points;
     }
 
     private static Points counter(RrdFile rrd, DataSource d, int ds, List<Interval> intervals) {
-        Points points = new Points(2 * intervals.size() + 1);
+        long step = rrd.step();
+        long capacity = 1;
+        for (Interval iv : intervals) {
+            capacity += iv.span() / step + 1;
+        }
+        Points points = new Points(Math.toIntExact(capacity));
         if (intervals.isEmpty()) {
             return points;
         }
@@ -129,7 +147,10 @@ public final class SampleGenerator {
         for (Interval iv : intervals) {
             double rate = iv.values()[ds];
             if (!Double.isNaN(rate)) {
-                points.add(iv.end(), c);
+                // From the row end, not by repeated subtraction, so rounding does not accumulate across the row.
+                for (long t = iv.end(); t > iv.end() - iv.span(); t -= step) {
+                    points.add(t, c - rate * (iv.end() - t));
+                }
                 c -= rate * iv.span();
                 points.add(iv.end() - iv.span(), c);
             }
