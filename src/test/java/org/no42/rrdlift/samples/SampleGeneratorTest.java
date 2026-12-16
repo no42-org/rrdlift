@@ -9,15 +9,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.DoubleStream;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.FieldSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.no42.rrdlift.rrd.Archive;
 import org.no42.rrdlift.rrd.DataSource;
@@ -25,6 +29,7 @@ import org.no42.rrdlift.rrd.DumpXmlParser;
 import org.no42.rrdlift.rrd.Fixtures;
 import org.no42.rrdlift.rrd.NativeRrdtoolReader;
 import org.no42.rrdlift.rrd.RrdFile;
+import org.no42.rrdlift.rrd.RrdOpener;
 
 class SampleGeneratorTest {
 
@@ -316,5 +321,68 @@ class SampleGeneratorTest {
                         .containsExactly(all.get(i).values());
             }
         }
+    }
+
+    /** count() must report exactly what generate(rrd, Pass.ALL) produces, per data source. */
+    static void assertCountMatchesGenerate(RrdFile rrd) {
+        Map<String, SampleGenerator.SampleCount> counts = SampleGenerator.count(rrd);
+        List<Series> series = SampleGenerator.generate(rrd, Pass.ALL);
+        assertThat(counts.keySet()).containsExactlyInAnyOrderElementsOf(series.stream().map(Series::dsName).toList());
+        for (Series s : series) {
+            SampleGenerator.SampleCount c = counts.get(s.dsName());
+            assertThat(c.samples()).as(s.dsName()).isEqualTo(s.size());
+            assertThat(c.firstSec()).as(s.dsName()).isEqualTo(s.size() > 0 ? s.timesMs()[0] / 1000 : Long.MAX_VALUE);
+        }
+    }
+
+    static Stream<Arguments> dumpFixtures() {
+        return Fixtures.ARCHES.stream().flatMap(a -> Fixtures.FILES.stream()
+                .map(f -> Arguments.of(a, f)));
+    }
+
+    static Stream<Path> layoutFixtures() throws Exception {
+        return Files.walk(Path.of("src/test/resources/fixtures/layouts"))
+                .filter(p -> p.toString().endsWith(".rrd") || p.toString().endsWith(".jrb"))
+                .sorted().toList().stream();
+    }
+
+    @ParameterizedTest
+    @MethodSource("dumpFixtures")
+    void countMatchesGenerateOnFixtures(String arch, String name) throws Exception {
+        assertCountMatchesGenerate(fixture(arch, name));
+    }
+
+    @ParameterizedTest
+    @MethodSource("layoutFixtures")
+    void countMatchesGenerateOnLayoutFixtures(Path file) throws Exception {
+        assertCountMatchesGenerate(new RrdOpener(RrdOpener.Mode.NATIVE, null).open(file));
+    }
+
+    @Test
+    void countMatchesGenerateWhenCounterRowsHaveAGap() {
+        assertCountMatchesGenerate(synthetic("COUNTER", 1000, 10, L + 100,
+                new double[] {1, NaN, 1, 1}, new double[] {2, NaN, 2}));
+    }
+
+    @Test
+    void countMatchesGenerateForCounterWithoutLastValue() {
+        assertCountMatchesGenerate(synthetic("COUNTER", NaN, NaN, L + 100,
+                new double[] {1, 1, 1, 1}, new double[] {2, 2, 2}));
+    }
+
+    @Test
+    void countMatchesGenerateWhenLastUpdateIsOnARowEnd() {
+        RrdFile rrd = synthetic("COUNTER", 1000, 0, L, new double[] {1, 1, 1, 1}, new double[] {2, 2, 2});
+        assertCountMatchesGenerate(rrd);
+        assertThat(SampleGenerator.count(rrd).get("x").samples()).isEqualTo(37);
+    }
+
+    @ParameterizedTest
+    @FieldSource("org.no42.rrdlift.rrd.Fixtures#ARCHES")
+    void countOfEmptyFileIsZero(String arch) throws Exception {
+        RrdFile rrd = fixture(arch, "empty");
+        assertCountMatchesGenerate(rrd);
+        assertThat(SampleGenerator.count(rrd).values())
+                .allSatisfy(c -> assertThat(c).isEqualTo(new SampleGenerator.SampleCount(0, Long.MAX_VALUE)));
     }
 }
