@@ -58,6 +58,15 @@ class SampleGeneratorTest {
         return m;
     }
 
+    /** Counter samples every 300 s over [end - span, end], falling by rate per second from cEnd at end. */
+    static Map<Long, Double> ramp(long end, long span, double cEnd, double rate) {
+        Map<Long, Double> m = new TreeMap<>();
+        for (long t = end - span; t <= end; t += 300) {
+            m.put(t, cEnd - rate * (end - t));
+        }
+        return m;
+    }
+
     @SafeVarargs
     static Map<Long, Double> merged(Map<Long, Double>... parts) {
         Map<Long, Double> m = new TreeMap<>();
@@ -166,10 +175,27 @@ class SampleGeneratorTest {
                 new double[] {1, 2, NaN, 4}, new double[] {0.5, 0.25, 7});
         Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
         assertThat(s.counter()).isTrue();
-        assertThat(points(s)).containsExactly(
-                Map.entry(L - 10800, -11650.0), Map.entry(L - 7200, -9850.0), Map.entry(L - 3600, -8950.0),
-                Map.entry(L - 1200, 7850.0), Map.entry(L - 900, 8150.0), Map.entry(L - 600, 8750.0),
-                Map.entry(L - 300, 8750.0), Map.entry(L, 9950.0), Map.entry(L + 100, 10000.0));
+        // Row boundaries: L - 10800 -11650, L - 7200 -9850, L - 3600 -8950, L - 1200 7850, L - 900 8150,
+        // L - 600 8750, L - 300 8750, L 9950, anchor L + 100 10000. Coarse rows fill every 300 s in between.
+        assertThat(points(s)).isEqualTo(merged(
+                ramp(L - 7200, 3600, -9850, 0.5), ramp(L - 3600, 3600, -8950, 0.25), ramp(L - 1200, 2400, 7850, 7),
+                ramp(L - 900, 300, 8150, 1), ramp(L - 600, 300, 8750, 2), ramp(L, 300, 9950, 4),
+                Map.of(L + 100, 10000.0)));
+    }
+
+    @Test
+    void fillsDailyCounterRowsAtTheBaseStep() {
+        long dayEnd = L - L % 86400;
+        DataSource ds = new DataSource("x", "COUNTER", 600, 0, NaN, NaN, NaN, 0);
+        RrdFile rrd = new RrdFile("0003", 300, dayEnd, List.of(ds), List.of(
+                new Archive("AVERAGE", 288, 0.5, column(new double[] {2.0}))));
+        Series s = SampleGenerator.generate(rrd, Pass.ALL).get(0);
+        assertThat(s.size()).isEqualTo(289);
+        assertThat(s.timesMs()[0]).isEqualTo((dayEnd - 86400) * 1000);
+        for (int i = 1; i < s.size(); i++) {
+            assertThat(s.timesMs()[i] - s.timesMs()[i - 1]).isEqualTo(300_000);
+            assertThat(s.values()[i] - s.values()[i - 1]).isEqualTo(600.0);
+        }
     }
 
     @Test
@@ -199,6 +225,9 @@ class SampleGeneratorTest {
         RrdFile rrd = fixture(arch, "grp");
         List<Series> series = SampleGenerator.generate(rrd, Pass.ALL);
         List<String> raw = Files.readAllLines(Fixtures.path(arch, "grp.raw"));
+        // Filled coarse rows are also 300 s apart but carry the row's average rate, so compare the finest archive only.
+        Archive finest = SampleGenerator.selectArchives(rrd).get(0);
+        long fineStart = finest.rowTime(0, rrd.step(), rrd.lastUpdate()) - rrd.step();
         // fields: t, ifInOctets(32-bit), ifOutOctets, ifHCInOctets, ifHCOutOctets, ifInErrors, ifInDiscards, ...
         for (int ds : new int[] {0, 2, 4}) {
             Map<Long, Double> p = points(series.get(ds));
@@ -209,7 +238,7 @@ class SampleGeneratorTest {
                 String[] cur = raw.get(i).split(":");
                 long t0 = Long.parseLong(prev[0]);
                 long t1 = Long.parseLong(cur[0]);
-                if (t1 - t0 != 300 || !p.containsKey(t0) || !p.containsKey(t1)) {
+                if (t0 < fineStart || t1 - t0 != 300 || !p.containsKey(t0) || !p.containsKey(t1)) {
                     continue;
                 }
                 BigInteger d = new BigInteger(cur[ds + 1]).subtract(new BigInteger(prev[ds + 1]));

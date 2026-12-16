@@ -16,9 +16,9 @@ import org.no42.rrdlift.rrd.DataSource;
 import org.no42.rrdlift.rrd.RrdFile;
 
 /**
- * Turns RRD archives into gauge samples or synthetic raw counter samples. A gauge row coarser than the base step is
- * written once per base step across its interval: a bare-selector query looks back only 5 minutes on Prometheus, so
- * a single sample per hour or day would not show in graphs.
+ * Turns RRD archives into gauge samples or synthetic raw counter samples. A row coarser than the base step is written
+ * once per base step across its interval. OpenNMS reads gauges with a 5-minute lookback and counters with rate() over
+ * 2.1 steps, so one sample per hour or day would not show in graphs at a fine step.
  */
 public final class SampleGenerator {
 
@@ -128,7 +128,12 @@ public final class SampleGenerator {
     }
 
     private static Points counter(RrdFile rrd, DataSource d, int ds, List<Interval> intervals) {
-        Points points = new Points(2 * intervals.size() + 1);
+        long step = rrd.step();
+        long capacity = 1;
+        for (Interval iv : intervals) {
+            capacity += iv.span() / step + 1;
+        }
+        Points points = new Points(Math.toIntExact(capacity));
         if (intervals.isEmpty()) {
             return points;
         }
@@ -142,7 +147,10 @@ public final class SampleGenerator {
         for (Interval iv : intervals) {
             double rate = iv.values()[ds];
             if (!Double.isNaN(rate)) {
-                points.add(iv.end(), c);
+                // From the row end, not by repeated subtraction, so rounding does not accumulate across the row.
+                for (long t = iv.end(); t > iv.end() - iv.span(); t -= step) {
+                    points.add(t, c - rate * (iv.end() - t));
+                }
                 c -= rate * iv.span();
                 points.add(iv.end() - iv.span(), c);
             }
