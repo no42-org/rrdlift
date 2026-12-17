@@ -137,7 +137,7 @@ public final class Planner {
             String reason = null;
             if (o.lastUpdate() >= cutover - 2 * o.step()) {
                 reason = "still written at cutover";
-            } else if (resolver.scheduledForCollection(rid)) {
+            } else if (resolver.scheduledForCollection(rid, o.ds().name())) {
                 reason = "scheduled for collection in OpenNMS";
             }
             if (reason != null) {

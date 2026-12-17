@@ -14,6 +14,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.labels.Sanitizers;
+import org.no42.rrdlift.labels.SeriesKey;
 import org.no42.rrdlift.opennms.MetaTagConfig;
 import org.no42.rrdlift.opennms.NodeExpressions;
 import org.no42.rrdlift.opennms.OpennmsClient;
@@ -31,6 +32,7 @@ public final class LabelResolver {
     private record NodeLookup(OpennmsClient.NodeInfo node, boolean gone) {}
 
     private final MetaTagConfig config;
+    private final LabelIndex live;
     private final SiblingIndex siblings;
     private final OpennmsClient rest;
     private final Map<String, NodeLookup> nodes = new HashMap<>();
@@ -38,6 +40,7 @@ public final class LabelResolver {
 
     public LabelResolver(MetaTagConfig config, LabelIndex live, OpennmsClient rest) {
         this.config = config;
+        this.live = live;
         this.siblings = new SiblingIndex(live);
         this.rest = rest;
     }
@@ -126,14 +129,23 @@ public final class LabelResolver {
         return Optional.ofNullable(lookupNode(resourceId).node());
     }
 
-    /** True when REST lists the resource's SNMP interface with data collection enabled. */
-    public boolean scheduledForCollection(String resourceId) throws IOException {
+    /**
+     * True when OpenNMS will write this data source under this resourceId: REST lists the resource's SNMP interface
+     * with data collection enabled, and the live index does not already hold the data source under the node's other
+     * path form ({@code snmp/<nodeId>} versus {@code snmp/fs/<foreignSource>/<foreignId>}).
+     */
+    public boolean scheduledForCollection(String resourceId, String dsName) throws IOException {
         if (rest == null || SiblingIndex.isAliased(resourceId)) {
             return false;
         }
         Optional<String> label = interfaceLabel(resourceId);
         Optional<OpennmsClient.NodeInfo> node = label.isEmpty() ? Optional.empty() : node(resourceId);
         if (node.isEmpty()) {
+            return false;
+        }
+        // after a storeByForeignSource switch OpenNMS writes the interface under the other path, never under this one
+        Optional<String> other = otherPathForm(resourceId, node.get());
+        if (other.isPresent() && !live.lookup(SeriesKey.forDataSource(other.get(), dsName)).isEmpty()) {
             return false;
         }
         List<OpennmsClient.SnmpInterface> ifs = snmp.get(node.get().id());
@@ -177,6 +189,17 @@ public final class LabelResolver {
         }
         nodes.put(key, result);
         return result;
+    }
+
+    /** The same resource under the node's other storeByForeignSource layout. Empty for a node without a foreign id. */
+    private static Optional<String> otherPathForm(String resourceId, OpennmsClient.NodeInfo node) {
+        if (node.foreignSource() == null || node.foreignId() == null) {
+            return Optional.empty();
+        }
+        String prefix = RepositoryWalker.nodePrefix(resourceId);
+        String other = prefix.startsWith("snmp/fs/") ? "snmp/" + node.id()
+                : "snmp/fs/" + node.foreignSource() + "/" + node.foreignId();
+        return Optional.of(other + resourceId.substring(prefix.length()));
     }
 
     static Optional<String> nodeCriteria(String resourceId) {

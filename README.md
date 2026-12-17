@@ -118,6 +118,7 @@ For a production cutover to Mimir with a rehearsal and rollback, follow [MIGRATI
      It is not written.
      Rerun `snapshot-labels` and `plan` after the time in `labels-report.html`.
      It stays `PENDING` on every rerun until its live series appears.
+     Interface history left under the old path after a `storeByForeignSource` switch is not `PENDING` once its series is live under the new path.
      `plan --no-pending` disables the rule.
    - `ORPHAN_COMPLETE` has no live series and carries every configured meta tag.
    - `ORPHAN_PARTIAL` has no live series and misses some tags.
