@@ -19,6 +19,8 @@ Versions follow [SemVer](https://semver.org/), derived from Conventional Commits
    - `rrdlift-<version>.cdx.json`
    - `rrdlift-<version>-sbom.html`
 5. Add curated notes (TL;DR, breaking changes, features, fixes, security and performance, maintenance) and publish: `gh release edit vX.Y.Z --notes-file notes.md --draft=false`.
+6. Open a PR setting `<version>` in `pom.xml` to the next minor version with `-SNAPSHOT`, for example `0.2.0-SNAPSHOT` after `0.1.0` (`chore(release): start X.Y.Z-SNAPSHOT`), and merge it.
+   Builds from `main` then report a development version, never the released one.
 
 Prerelease tags (`vX.Y.Z-rc1`) are marked as prereleases and never move `latest`.
 
