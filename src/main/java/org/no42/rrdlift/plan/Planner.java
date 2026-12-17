@@ -39,7 +39,7 @@ public final class Planner {
 
     public static Plan plan(Path rrdDir, RrdOpener opener, LabelIndex live, LabelIndex opennms, PlanOptions options)
             throws IOException {
-        LabelResolver resolver = new LabelResolver(options.config(), live, options.rest());
+        LabelResolver resolver = new LabelResolver(options.config(), live, opennms, options.rest());
         // backfill and verify open the plan's paths from whatever directory they run in. No normalize(): it would
         // collapse "link/.." by name, while the OS resolves it against the link's target.
         Path root = rrdDir.toAbsolutePath();
@@ -137,7 +137,7 @@ public final class Planner {
             String reason = null;
             if (o.lastUpdate() >= cutover - 2 * o.step()) {
                 reason = "still written at cutover";
-            } else if (resolver.scheduledForCollection(rid)) {
+            } else if (resolver.scheduledForCollection(rid, o.ds().name())) {
                 reason = "scheduled for collection in OpenNMS";
             }
             if (reason != null) {

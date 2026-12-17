@@ -76,9 +76,7 @@ class PendingTest {
     void interfaceScheduledInOpennmsIsPending(@TempDir Path tmp) throws Exception {
         Path repo = TestRepos.create(tmp.resolve("rrd"));
         for (int node : new int[] {5, 6}) {
-            Path dir = Files.createDirectories(repo.resolve("snmp/" + node + "/eth9-001122334455"));
-            Files.writeString(dir.resolve("ds.properties"), "x=mib2-old\n");
-            Files.copy(Fixtures.path("aarch64", "empty.rrd"), dir.resolve("mib2-old.rrd"));
+            addInterfaceFile(repo, "snmp/" + node);
         }
         try (FakeOpennms onms = FakeOpennms.start()) {
             onms.addNode(5, null, null, "n5", "dc", List.of(), Map.of());
@@ -92,5 +90,71 @@ class PendingTest {
             assertThat(five.note()).startsWith("scheduled for collection in OpenNMS");
             assertThat(byName(plan).get("snmp/6/eth9-001122334455/mib2-old|x").entryClass().isOrphan()).isTrue();
         }
+    }
+
+    static final String ETH9 = "eth9-001122334455/mib2-old";
+
+    /** An interface file of data source x, last written long before the repository's cutover. */
+    static void addInterfaceFile(Path repo, String nodePath) throws Exception {
+        Path dir = Files.createDirectories(repo.resolve(nodePath + "/eth9-001122334455"));
+        Files.writeString(dir.resolve("ds.properties"), "x=mib2-old\n");
+        Files.copy(Fixtures.path("aarch64", "empty.rrd"), dir.resolve("mib2-old.rrd"));
+    }
+
+    /** Plans a repository with ETH9 under nodePath, for node 5 = lab:r5 with eth9 collected. */
+    static Map<String, PlanEntry> planSwitched(Path tmp, String nodePath, LabelIndex live) throws Exception {
+        return planSwitched(tmp, nodePath, live, null);
+    }
+
+    static Map<String, PlanEntry> planSwitched(Path tmp, String nodePath, LabelIndex live, LabelIndex exported)
+            throws Exception {
+        Path repo = TestRepos.create(tmp.resolve("rrd"));
+        addInterfaceFile(repo, nodePath);
+        try (FakeOpennms onms = FakeOpennms.start()) {
+            onms.addNode(5, "lab", "r5", "n5", "dc", List.of(), Map.of());
+            onms.addSnmpInterface(5, "eth9", null, "001122334455", true);
+            OpennmsClient rest = new OpennmsClient(onms.url(), "admin", "admin");
+            return byName(Planner.plan(repo, OPENER, live, exported, new PlanOptions(false, false, true, null, rest)));
+        }
+    }
+
+    static LabelIndex liveWith(String resourceId, String dsName) {
+        LabelIndex live = new LabelIndex();
+        live.add(Planner.minimalLabels(resourceId, dsName, "gauge"));
+        return live;
+    }
+
+    @Test
+    void oldPathIsAnOrphanWhenItsSeriesIsLiveUnderTheForeignSourcePath(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/5", liveWith("snmp/fs/lab/r5/" + ETH9, "x")).get("snmp/5/" + ETH9 + "|x");
+        assertThat(e.entryClass().isOrphan()).isTrue();
+        assertThat(e.resourceId()).isEqualTo("snmp/5/" + ETH9);
+    }
+
+    @Test
+    void oldPathStaysPendingWithoutALiveSeriesUnderTheForeignSourcePath(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/5", new LabelIndex()).get("snmp/5/" + ETH9 + "|x");
+        assertThat(e.entryClass()).isEqualTo(EntryClass.PENDING);
+        assertThat(e.note()).startsWith("scheduled for collection in OpenNMS");
+    }
+
+    @Test
+    void foreignSourcePathIsAnOrphanWhenItsSeriesIsLiveUnderTheNodeIdPath(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/fs/lab/r5", liveWith("snmp/5/" + ETH9, "x"))
+                .get("snmp/fs/lab/r5/" + ETH9 + "|x");
+        assertThat(e.entryClass().isOrphan()).isTrue();
+    }
+
+    @Test
+    void liveSeriesOfAnotherDataSourceKeepsItPending(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/5", liveWith("snmp/fs/lab/r5/" + ETH9, "y")).get("snmp/5/" + ETH9 + "|x");
+        assertThat(e.entryClass()).isEqualTo(EntryClass.PENDING);
+    }
+
+    @Test
+    void oldPathIsAnOrphanWhenItsSeriesUnderTheForeignSourcePathIsOnlyExported(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/5", new LabelIndex(), liveWith("snmp/fs/lab/r5/" + ETH9, "x"))
+                .get("snmp/5/" + ETH9 + "|x");
+        assertThat(e.entryClass().isOrphan()).isTrue();
     }
 }

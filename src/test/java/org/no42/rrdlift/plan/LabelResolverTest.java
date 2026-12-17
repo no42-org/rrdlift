@@ -48,7 +48,7 @@ class LabelResolverTest {
     void copiesNodeTagsFromSiblingsOfTheSameNode() throws Exception {
         LabelIndex idx = index(live("snmp/1/eth0/mib2-interfaces", "ifInOctets", "node", "router1", "location", "dc1"),
                 live("snmp/1/mib2-tcp", "tcpActiveOpens", "node", "router1", "location", "dc1"));
-        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}", "location", "${node:location}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}", "location", "${node:location}"), idx, null, null)
                 .resolve("snmp/1/eth1/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).containsEntry("node", "router1").containsEntry("location", "dc1")
                 .containsEntry("__name__", "ifInOctets").containsEntry("mtype", "count");
@@ -62,7 +62,7 @@ class LabelResolverTest {
         LabelIndex idx = index(live("snmp/1/eth0/mib2-interfaces", "ifInOctets", "location", "dc1"),
                 live("snmp/1/eth2/mib2-interfaces", "ifInOctets", "location", "dc2"),
                 live("snmp/1/eth3/mib2-interfaces", "ifInOctets"));
-        LabelResolver.Result r = new LabelResolver(config("location", "${node:location}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("location", "${node:location}"), idx, null, null)
                 .resolve("snmp/1/eth1/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).doesNotContainKey("location");
         assertThat(r.unresolved()).containsExactly("location");
@@ -71,7 +71,7 @@ class LabelResolverTest {
     @Test
     void keyAbsentOnAllSiblingsIsOmittedNotUnresolved() throws Exception {
         LabelIndex idx = index(live("snmp/1/eth0/mib2-interfaces", "ifInOctets"));
-        LabelResolver.Result r = new LabelResolver(config("building", "${asset:building}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("building", "${asset:building}"), idx, null, null)
                 .resolve("snmp/1/eth1/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).doesNotContainKey("building");
         assertThat(r.unresolved()).isEmpty();
@@ -81,7 +81,7 @@ class LabelResolverTest {
     void interfaceTagsComeFromTheSameDirectoryWithSanitizedName() throws Exception {
         LabelIndex idx = index(live("snmp/1/eth0/mib2-interfaces", "ifInOctets", "if_descr", "Gi0/1"),
                 live("snmp/1/eth9/mib2-interfaces", "ifInOctets", "if_descr", "Gi0/9"));
-        LabelResolver.Result r = new LabelResolver(config("if-descr", "${interface:if-description}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("if-descr", "${interface:if-description}"), idx, null, null)
                 .resolve("snmp/1/eth0/mib2-errors", "ifInErrors", "count");
         assertThat(r.labels()).containsEntry("if_descr", "Gi0/1");
         assertThat(r.sources()).containsEntry("if_descr", "sibling:snmp/1/eth0/mib2-interfaces");
@@ -89,7 +89,7 @@ class LabelResolverTest {
 
     @Test
     void literalTagsAreConstant() throws Exception {
-        LabelResolver.Result r = new LabelResolver(config("env", "prod"), new LabelIndex(), null)
+        LabelResolver.Result r = new LabelResolver(config("env", "prod"), new LabelIndex(), null, null)
                 .resolve("snmp/1/eth0/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).containsEntry("env", "prod");
         assertThat(r.sources()).containsEntry("env", "constant");
@@ -100,7 +100,7 @@ class LabelResolverTest {
     void aliasedDomainDoesNotMixNodes() throws Exception {
         LabelIndex idx = index(live("snmp/uplinks/wan-a/mib2-interfaces", "ifInOctets", "node", "n1"),
                 live("snmp/uplinks/wan-b/mib2-interfaces", "ifInOctets", "node", "n2"));
-        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}", "lbl", "${resource:label}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}", "lbl", "${resource:label}"), idx, null, null)
                 .resolve("snmp/uplinks/wan-c/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.unresolved()).containsExactly("node");
         assertThat(r.labels()).containsEntry("lbl", "uplinks/wan-c");
@@ -108,7 +108,7 @@ class LabelResolverTest {
 
     @Test
     void resourceLabelIsTheInterfaceDirectory() throws Exception {
-        LabelResolver.Result r = new LabelResolver(config("lbl", "${resource:label}"), new LabelIndex(), null)
+        LabelResolver.Result r = new LabelResolver(config("lbl", "${resource:label}"), new LabelIndex(), null, null)
                 .resolve("snmp/fs/fs1/fid1/eth1-001122334455/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).containsEntry("lbl", "eth1-001122334455");
         assertThat(r.sources()).containsEntry("lbl", "derived:resource-dir");
@@ -122,7 +122,7 @@ class LabelResolverTest {
             OpennmsClient rest = new OpennmsClient(onms.url(), "admin", "admin");
             MetaTagConfig cfg = MetaTagConfig.fromProperties(Map.of(P + "tag.node", "${node:label}",
                     P + "tag.bld", "${asset:building}", P + "exposeCategories", "true"));
-            LabelResolver.Result r = new LabelResolver(cfg, new LabelIndex(), rest)
+            LabelResolver.Result r = new LabelResolver(cfg, new LabelIndex(), null, rest)
                     .resolve("snmp/2/eth0/mib2-interfaces", "ifInOctets", "count");
             assertThat(r.labels()).containsEntry("node", "core2").containsEntry("bld", "B7")
                     .containsEntry("cat_Routers", "Routers").containsEntry("categories", "Routers");
@@ -135,7 +135,7 @@ class LabelResolverTest {
     void goneNodeGivesMinimalLabels() throws Exception {
         try (FakeOpennms onms = FakeOpennms.start()) {
             OpennmsClient rest = new OpennmsClient(onms.url(), "admin", "admin");
-            LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), new LabelIndex(), rest)
+            LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), new LabelIndex(), null, rest)
                     .resolve("snmp/3/eth0/mib2-interfaces", "ifInOctets", "count");
             assertThat(r.nodeGone()).isTrue();
             assertThat(r.labels()).containsOnlyKeys("__name__", "resourceId", "mtype");
@@ -147,7 +147,7 @@ class LabelResolverTest {
         try (FakeOpennms onms = FakeOpennms.start()) {
             onms.addNode(4, null, null, "srv4", "dc4", List.of(), Map.of(), "10.0.0.9");
             OpennmsClient rest = new OpennmsClient(onms.url(), "admin", "admin");
-            LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), new LabelIndex(), rest)
+            LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), new LabelIndex(), null, rest)
                     .resolve("response/10.0.0.9/icmp", "icmp", "gauge");
             assertThat(r.labels()).containsEntry("node", "srv4");
         }
@@ -155,7 +155,7 @@ class LabelResolverTest {
 
     @Test
     void withoutConfigEverythingIsPartial() throws Exception {
-        LabelResolver.Result r = new LabelResolver(null, new LabelIndex(), null)
+        LabelResolver.Result r = new LabelResolver(null, new LabelIndex(), null, null)
                 .resolve("snmp/1/eth0/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.unresolved()).containsExactly("meta-tag config not given (--opennms-home)");
         assertThat(r.labels()).containsOnlyKeys("__name__", "resourceId", "mtype");
@@ -167,7 +167,7 @@ class LabelResolverTest {
                 "cat_Routers", "Routers", "categories", "Routers"));
         MetaTagConfig cfg = MetaTagConfig.fromProperties(Map.of(P + "tag.node", "${node:label}",
                 P + "exposeCategories", "true"));
-        LabelResolver.Result r = new LabelResolver(cfg, idx, null)
+        LabelResolver.Result r = new LabelResolver(cfg, idx, null, null)
                 .resolve("snmp/uplinks/wan-c/mib2-interfaces", "ifInOctets", "count");
         assertThat(r.labels()).doesNotContainKeys("node", "cat_Routers", "categories");
         assertThat(r.unresolved()).contains("node");
@@ -177,7 +177,7 @@ class LabelResolverTest {
     void aliasedOrphanUsesItsOwnAliasDirectory() throws Exception {
         LabelIndex idx = index(live("snmp/uplinks/wan-a/mib2-interfaces", "ifInOctets", "node", "n1"),
                 live("snmp/uplinks/wan-b/mib2-interfaces", "ifInOctets", "node", "n2"));
-        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("node", "${node:label}"), idx, null, null)
                 .resolve("snmp/uplinks/wan-a/mib2-errors", "ifInErrors", "count");
         assertThat(r.labels()).containsEntry("node", "n1");
     }
@@ -185,7 +185,7 @@ class LabelResolverTest {
     @Test
     void responseMetadataDoesNotSpanServices() throws Exception {
         LabelIndex idx = index(live("response/10.0.0.9/http", "http", "building", "B1"));
-        LabelResolver.Result r = new LabelResolver(config("building", "${requisition:building}"), idx, null)
+        LabelResolver.Result r = new LabelResolver(config("building", "${requisition:building}"), idx, null, null)
                 .resolve("response/10.0.0.9/icmp", "icmp", "gauge");
         assertThat(r.labels()).doesNotContainKey("building");
         assertThat(r.unresolved()).containsExactly("building");
