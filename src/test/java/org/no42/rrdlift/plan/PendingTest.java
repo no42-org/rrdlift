@@ -103,13 +103,18 @@ class PendingTest {
 
     /** Plans a repository with ETH9 under nodePath, for node 5 = lab:r5 with eth9 collected. */
     static Map<String, PlanEntry> planSwitched(Path tmp, String nodePath, LabelIndex live) throws Exception {
+        return planSwitched(tmp, nodePath, live, null);
+    }
+
+    static Map<String, PlanEntry> planSwitched(Path tmp, String nodePath, LabelIndex live, LabelIndex exported)
+            throws Exception {
         Path repo = TestRepos.create(tmp.resolve("rrd"));
         addInterfaceFile(repo, nodePath);
         try (FakeOpennms onms = FakeOpennms.start()) {
             onms.addNode(5, "lab", "r5", "n5", "dc", List.of(), Map.of());
             onms.addSnmpInterface(5, "eth9", null, "001122334455", true);
             OpennmsClient rest = new OpennmsClient(onms.url(), "admin", "admin");
-            return byName(Planner.plan(repo, OPENER, live, null, new PlanOptions(false, false, true, null, rest)));
+            return byName(Planner.plan(repo, OPENER, live, exported, new PlanOptions(false, false, true, null, rest)));
         }
     }
 
@@ -144,5 +149,12 @@ class PendingTest {
     void liveSeriesOfAnotherDataSourceKeepsItPending(@TempDir Path tmp) throws Exception {
         PlanEntry e = planSwitched(tmp, "snmp/5", liveWith("snmp/fs/lab/r5/" + ETH9, "y")).get("snmp/5/" + ETH9 + "|x");
         assertThat(e.entryClass()).isEqualTo(EntryClass.PENDING);
+    }
+
+    @Test
+    void oldPathIsAnOrphanWhenItsSeriesUnderTheForeignSourcePathIsOnlyExported(@TempDir Path tmp) throws Exception {
+        PlanEntry e = planSwitched(tmp, "snmp/5", new LabelIndex(), liveWith("snmp/fs/lab/r5/" + ETH9, "x"))
+                .get("snmp/5/" + ETH9 + "|x");
+        assertThat(e.entryClass().isOrphan()).isTrue();
     }
 }

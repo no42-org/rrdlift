@@ -33,14 +33,21 @@ public final class LabelResolver {
 
     private final MetaTagConfig config;
     private final LabelIndex live;
+    private final LabelIndex exported;
     private final SiblingIndex siblings;
     private final OpennmsClient rest;
     private final Map<String, NodeLookup> nodes = new HashMap<>();
     private final Map<Integer, List<OpennmsClient.SnmpInterface>> snmp = new HashMap<>();
 
-    public LabelResolver(MetaTagConfig config, LabelIndex live, OpennmsClient rest) {
+    /**
+     * @param live     the backend snapshot; it also supplies sibling labels
+     * @param exported the OpenNMS label export, or null when none was given
+     * @param rest     the OpenNMS REST client, or null when REST is off
+     */
+    public LabelResolver(MetaTagConfig config, LabelIndex live, LabelIndex exported, OpennmsClient rest) {
         this.config = config;
         this.live = live;
+        this.exported = exported;
         this.siblings = new SiblingIndex(live);
         this.rest = rest;
     }
@@ -130,9 +137,9 @@ public final class LabelResolver {
     }
 
     /**
-     * True when OpenNMS will write this data source under this resourceId: REST lists the resource's SNMP interface
-     * with data collection enabled, and the live index does not already hold the data source under the node's other
-     * path form ({@code snmp/<nodeId>} versus {@code snmp/fs/<foreignSource>/<foreignId>}).
+     * True when OpenNMS still collects this interface data source and will write it under this resourceId. False once
+     * the node writes it under its other path form ({@code snmp/<nodeId>} versus
+     * {@code snmp/fs/<foreignSource>/<foreignId>}), and false whenever REST is off.
      */
     public boolean scheduledForCollection(String resourceId, String dsName) throws IOException {
         if (rest == null || SiblingIndex.isAliased(resourceId)) {
@@ -145,8 +152,11 @@ public final class LabelResolver {
         }
         // after a storeByForeignSource switch OpenNMS writes the interface under the other path, never under this one
         Optional<String> other = otherPathForm(resourceId, node.get());
-        if (other.isPresent() && !live.lookup(SeriesKey.forDataSource(other.get(), dsName)).isEmpty()) {
-            return false;
+        if (other.isPresent()) {
+            SeriesKey key = SeriesKey.forDataSource(other.get(), dsName);
+            if (!live.lookup(key).isEmpty() || exported != null && !exported.lookup(key).isEmpty()) {
+                return false;
+            }
         }
         List<OpennmsClient.SnmpInterface> ifs = snmp.get(node.get().id());
         if (ifs == null) {
