@@ -22,6 +22,6 @@ class MainTest {
         } finally {
             System.setOut(original);
         }
-        assertThat(out.toString()).startsWith("rrdlift 0.1.0-SNAPSHOT");
+        assertThat(out.toString()).startsWith("rrdlift 0.1.0");
     }
 }
