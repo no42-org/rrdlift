@@ -9,7 +9,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.no42.rrdlift</groupId>
   <artifactId>rrdlift</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0-SNAPSHOT</version>
   <name>rrdlift</name>
   <description>Migrates OpenNMS RRDtool and JRobin history into Prometheus-compatible backends via remote write</description>
   <url>https://github.com/no42-org/rrdlift</url>

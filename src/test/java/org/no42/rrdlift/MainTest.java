@@ -22,6 +22,7 @@ class MainTest {
         } finally {
             System.setOut(original);
         }
-        assertThat(out.toString()).startsWith("rrdlift 0.1.0");
+        // the version comes from the filtered rrdlift.properties; an unfiltered build prints ${project.version}
+        assertThat(out.toString()).matches("rrdlift \\d+\\.\\d+\\.\\d+(-SNAPSHOT)?\\R");
     }
 }
