@@ -1,7 +1,7 @@
 # Copyright 2026 Ronny Trommer <ronny@no42.org>
 # SPDX-License-Identifier: Apache-2.0
 #
-# ci-standard ci pipeline: Tier 1 gates on every PR and push to main, Tier 2 scanners on main and weekly.
+# ci-standard ci pipeline: Tier 1 gates and CodeQL on every PR and push to main, the other Tier 2 scanners on main and weekly.
 name: ci
 
 on:
@@ -32,7 +32,7 @@ jobs:
     with:
       commit-range: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || format('{0}..{1}', github.event.before, github.sha) }}
   codeql:
-    if: github.event_name != 'pull_request'
+    # Runs on pull requests too: Scorecard's SAST check counts only commits that were scanned before the merge.
     needs: gates
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -88,15 +88,19 @@ jobs:
       contents: read
     env:
       MISE_VERSION: v2026.10.8
+      MISE_SHA256: c72477ae6c3a8e7d817a322f43da70e4643e75ee5c21265f1c19c894273b7428
       MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS: go,node,rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Install mise
-        # The installer is pinned by MISE_VERSION and verifies the binary's sha256 before running it.
-        run: | # nosemgrep: yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell
-          curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+        # The release binary is checked against MISE_SHA256, the linux-x64 digest of MISE_VERSION. Bump both together.
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSLo "$HOME/.local/bin/mise" "https://github.com/jdx/mise/releases/download/$MISE_VERSION/mise-$MISE_VERSION-linux-x64"
+          echo "$MISE_SHA256  $HOME/.local/bin/mise" | sha256sum -c -
+          chmod +x "$HOME/.local/bin/mise"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
       - run: make setup
