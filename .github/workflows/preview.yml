@@ -17,6 +17,7 @@ concurrency:
 
 env:
   MISE_VERSION: v2026.10.8
+  MISE_SHA256: c72477ae6c3a8e7d817a322f43da70e4643e75ee5c21265f1c19c894273b7428
   MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS: go,node,rust
 
 jobs:
@@ -46,9 +47,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Install mise
-        # The installer is pinned by MISE_VERSION and verifies the binary's sha256 before running it.
-        run: | # nosemgrep: yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell
-          curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh
+        # The release binary is checked against MISE_SHA256, the linux-x64 digest of MISE_VERSION. Bump both together.
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSLo "$HOME/.local/bin/mise" "https://github.com/jdx/mise/releases/download/$MISE_VERSION/mise-$MISE_VERSION-linux-x64"
+          echo "$MISE_SHA256  $HOME/.local/bin/mise" | sha256sum -c -
+          chmod +x "$HOME/.local/bin/mise"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
       - run: make setup
