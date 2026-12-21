@@ -14,7 +14,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Feeds the native reader damaged copies of the RRD fixtures.
- * `make test` replays the empty input and any saved finding; `make fuzz` searches for new ones.
+ * `make test` replays the empty input and the saved inputs; `make fuzz` searches for new findings.
+ * The saved input `negative-ring-index` makes an archive's row pointer negative.
+ * It fails the replay when an unchecked exception escapes the reader.
  */
 class NativeRrdtoolReaderFuzzTest {
 
@@ -22,7 +24,7 @@ class NativeRrdtoolReaderFuzzTest {
     static Path dir;
 
     /** The reader answers every file with an RrdFile or an IOException, never with another exception. */
-    @FuzzTest
+    @FuzzTest(maxDuration = "5m")
     void readsOrRejects(FuzzedDataProvider data) throws IOException {
         byte[] rrd = Files.readAllBytes(
                 Fixtures.path(data.pickValue(Fixtures.ARCHES), data.pickValue(Fixtures.FILES) + ".rrd"));
