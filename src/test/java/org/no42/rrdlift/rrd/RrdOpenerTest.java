@@ -72,7 +72,6 @@ class RrdOpenerTest {
     void rrdtoolDumpSuccessfulRead(@TempDir Path tmp) throws Exception {
         Path fake = tmp.resolve("fake-rrdtool");
         Path xmlPath = Fixtures.path("aarch64", "icmp.xml");
-        String xmlContent = Files.readString(xmlPath);
         Files.writeString(fake, "#!/bin/sh\ncat " + xmlPath + "\nexit 0\n");
         Set<PosixFilePermission> perms = PosixFilePermissions.fromString("rwxr-xr-x");
         Files.setPosixFilePermissions(fake, perms);

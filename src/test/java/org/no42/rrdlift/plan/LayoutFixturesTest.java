@@ -13,7 +13,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.no42.rrdlift.labels.LabelIndex;
 import org.no42.rrdlift.opennms.MetaTagConfig;
@@ -27,12 +26,19 @@ class LayoutFixturesTest {
 
     static final RrdOpener OPENER = new RrdOpener(RrdOpener.Mode.NATIVE, null);
 
-    static Stream<Arguments> layouts() {
+    record Fixture(String layout, String node, String ip) {
+        @Override
+        public String toString() {
+            return layout;
+        }
+    }
+
+    static Stream<Fixture> layouts() {
         return Stream.of(
-                Arguments.of("fs-group", "snmp/fs/lab/a", "172.31.71.11"),
-                Arguments.of("fs-metric", "snmp/fs/lab/a", "172.31.72.11"),
-                Arguments.of("id-group", "snmp/3", "172.31.73.11"),
-                Arguments.of("id-metric", "snmp/2", "172.31.74.11"));
+                new Fixture("fs-group", "snmp/fs/lab/a", "172.31.71.11"),
+                new Fixture("fs-metric", "snmp/fs/lab/a", "172.31.72.11"),
+                new Fixture("id-group", "snmp/3", "172.31.73.11"),
+                new Fixture("id-metric", "snmp/2", "172.31.74.11"));
     }
 
     static Path root(String layout) {
@@ -49,37 +55,38 @@ class LayoutFixturesTest {
 
     @ParameterizedTest
     @MethodSource("layouts")
-    void walkerFindsTheResourceIdsOpennmsWritesLive(String layout, String node, String ip) throws Exception {
-        WalkResult result = RepositoryWalker.walk(root(layout).resolve("rrd"));
+    void walkerFindsTheResourceIdsOpennmsWritesLive(Fixture fixture) throws Exception {
+        WalkResult result = RepositoryWalker.walk(root(fixture.layout()).resolve("rrd"));
 
         assertThat(result.skipped()).isEmpty();
         assertThat(result.items()).extracting(WorkItem::resourceId).containsOnly(
-                "response/" + ip + "/icmp", eth0(node), eth2(node), node + "/ucd-loadavg");
-        LabelIndex live = LabelIndex.load(root(layout).resolve("labels-prometheus.json"));
+                "response/" + fixture.ip() + "/icmp", eth0(fixture.node()), eth2(fixture.node()),
+                fixture.node() + "/ucd-loadavg");
+        LabelIndex live = LabelIndex.load(root(fixture.layout()).resolve("labels-prometheus.json"));
         assertThat(live.all()).extracting(l -> l.get("resourceId")).containsOnly(
-                "response/" + ip + "/icmp", eth0(node), node + "/ucd-loadavg");
+                "response/" + fixture.ip() + "/icmp", eth0(fixture.node()), fixture.node() + "/ucd-loadavg");
     }
 
     @ParameterizedTest
     @MethodSource("layouts")
-    void planMatchesLiveSeriesAndResolvesTheOrphanFromItsSiblings(String layout, String node, String ip)
+    void planMatchesLiveSeriesAndResolvesTheOrphanFromItsSiblings(Fixture fixture)
             throws Exception {
-        LabelIndex live = LabelIndex.load(root(layout).resolve("labels-prometheus.json"));
-        MetaTagConfig config = MetaTagConfig.load(root(layout).resolve("opennms"));
-        Plan plan = Planner.plan(root(layout).resolve("rrd"), OPENER, live, null,
+        LabelIndex live = LabelIndex.load(root(fixture.layout()).resolve("labels-prometheus.json"));
+        MetaTagConfig config = MetaTagConfig.load(root(fixture.layout()).resolve("opennms"));
+        Plan plan = Planner.plan(root(fixture.layout()).resolve("rrd"), OPENER, live, null,
                 new PlanOptions(false, false, false, config, null));
         Map<String, PlanEntry> entries = plan.entries().stream()
                 .collect(Collectors.toMap(e -> e.resourceId() + "|" + e.dsName(), Function.identity()));
 
-        assertThat(entries.values()).filteredOn(e -> !e.resourceId().equals(eth2(node)))
+        assertThat(entries.values()).filteredOn(e -> !e.resourceId().equals(eth2(fixture.node())))
                 .hasSize(live.all().size())
                 .allSatisfy(e -> assertThat(e.entryClass()).isEqualTo(EntryClass.MATCHED));
         for (String ds : new String[] {"ifHCInOctets", "ifHCOutOctets"}) {
-            PlanEntry matched = entries.get(eth0(node) + "|" + ds);
-            PlanEntry orphan = entries.get(eth2(node) + "|" + ds);
+            PlanEntry matched = entries.get(eth0(fixture.node()) + "|" + ds);
+            PlanEntry orphan = entries.get(eth2(fixture.node()) + "|" + ds);
             Map<String, String> expected = new TreeMap<>(matched.labels());
             expected.remove("ifDescr");
-            expected.put("resourceId", eth2(node));
+            expected.put("resourceId", eth2(fixture.node()));
 
             assertThat(orphan.entryClass()).isEqualTo(EntryClass.ORPHAN_PARTIAL);
             assertThat(orphan.note()).isEqualTo("unresolved: ifDescr");

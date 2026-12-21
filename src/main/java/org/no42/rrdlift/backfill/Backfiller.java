@@ -54,10 +54,10 @@ public final class Backfiller {
 
     /** Runs before each pass; throwing stops the backfill before the pass writes anything. */
     public interface PassGuard {
-        void beforePass(Pass pass) throws IOException;
+        void beforePass() throws IOException;
     }
 
-    private PassGuard passGuard = pass -> { };
+    private PassGuard passGuard = () -> { };
 
     public void setPassGuard(PassGuard guard) {
         this.passGuard = guard;
@@ -85,7 +85,7 @@ public final class Backfiller {
         int failed = 0;
         long samples = 0;
         for (Pass pass : List.of(Pass.RECENT, Pass.OLDER)) {
-            passGuard.beforePass(pass);
+            passGuard.beforePass();
             Map<String, Checkpoint.Entry> state = checkpoint.load(pass.name());
             AtomicReference<String> pause = new AtomicReference<>();
             AtomicReference<Throwable> error = new AtomicReference<>();
@@ -216,9 +216,10 @@ public final class Backfiller {
      * Charges the rate limiter for every attempt, so retries count against {@code --rate}.
      */
     private int send(List<TimeSeries> batch, int samples) throws WriteException, PauseException, InterruptedException {
-        IOException last = null;
-        for (int attempt = 1; attempt <= maxRetries + 1; attempt++) {
+        int attempts = Math.max(0, maxRetries) + 1;
+        for (int attempt = 1; ; attempt++) {
             limiter.acquire(samples);
+            IOException last;
             try {
                 client.write(batch);
                 return attempt;
@@ -235,11 +236,11 @@ public final class Backfiller {
             } catch (IOException e) {
                 last = e;
             }
-            if (attempt <= maxRetries) {
-                backoff.sleepNanos(TimeUnit.SECONDS.toNanos(backoffSeconds(attempt)));
+            if (attempt >= attempts) {
+                throw new PauseException("backend unavailable after " + attempts + " attempts: " + last.getMessage(), last);
             }
+            backoff.sleepNanos(TimeUnit.SECONDS.toNanos(backoffSeconds(attempt)));
         }
-        throw new PauseException("backend unavailable after " + (maxRetries + 1) + " attempts: " + last.getMessage(), last);
     }
 
     /** 1 s, 2 s, 4 s ... capped at 60 s; the shift is capped first so large attempts cannot overflow. */

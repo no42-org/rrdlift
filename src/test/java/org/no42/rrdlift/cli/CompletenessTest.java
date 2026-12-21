@@ -105,7 +105,7 @@ class CompletenessTest {
                     "--state-dir", tmp.toString(), "--all"};
             assertThat(run(verify).out()).doesNotContain("query_ingesters_within");
 
-            backend.data().clear();
+            backend.clearData();
             Run unreadable = run(verify);
             assertThat(unreadable.exit()).isEqualTo(1);
             assertThat(unreadable.out()).contains("every mismatch is a missing sample", "query_ingesters_within");

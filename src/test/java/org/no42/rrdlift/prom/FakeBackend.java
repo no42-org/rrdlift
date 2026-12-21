@@ -70,11 +70,53 @@ public final class FakeBackend implements AutoCloseable {
     }
 
     public Map<Map<String, String>, TreeMap<Long, Double>> data() {
-        return data;
+        Map<Map<String, String>, TreeMap<Long, Double>> snapshot = new HashMap<>();
+        for (Map.Entry<Map<String, String>, TreeMap<Long, Double>> e : data.entrySet()) {
+            synchronized (e.getValue()) {
+                snapshot.put(Map.copyOf(e.getKey()), new TreeMap<>(e.getValue()));
+            }
+        }
+        return Collections.unmodifiableMap(snapshot);
+    }
+
+    public void clearData() {
+        data.clear();
+    }
+
+    public void putSeries(Map<String, String> labels, Map<Long, Double> points) {
+        data.put(new TreeMap<>(labels), new TreeMap<>(points));
+    }
+
+    public void retainSeries(Map<String, String> labels) {
+        data.keySet().removeIf(k -> !k.equals(labels));
+    }
+
+    public void putSample(Map<String, String> labels, long timestampMs, double value) {
+        TreeMap<Long, Double> points = data.get(labels);
+        if (points != null) {
+            synchronized (points) {
+                points.put(timestampMs, value);
+            }
+        }
+    }
+
+    public void removeSample(Map<String, String> labels, long timestampMs) {
+        TreeMap<Long, Double> points = data.get(labels);
+        if (points != null) {
+            synchronized (points) {
+                points.remove(timestampMs);
+            }
+        }
     }
 
     public List<String> requests() {
-        return requests;
+        synchronized (requests) {
+            return List.copyOf(requests);
+        }
+    }
+
+    public void clearRequests() {
+        requests.clear();
     }
 
     public int writeCount() {
@@ -162,8 +204,15 @@ public final class FakeBackend implements AutoCloseable {
         }
         Map<String, String> q = params(ex);
         requests.add("GET series " + q.get("match[]"));
-        long startMs = q.containsKey("start") ? Math.round(Double.parseDouble(q.get("start")) * 1000) : Long.MIN_VALUE;
-        long endMs = q.containsKey("end") ? Math.round(Double.parseDouble(q.get("end")) * 1000) : Long.MAX_VALUE;
+        long startMs;
+        long endMs;
+        try {
+            startMs = q.containsKey("start") ? Math.round(Double.parseDouble(q.get("start")) * 1000) : Long.MIN_VALUE;
+            endMs = q.containsKey("end") ? Math.round(Double.parseDouble(q.get("end")) * 1000) : Long.MAX_VALUE;
+        } catch (NumberFormatException bad) {
+            respond(ex, 400, bad.getMessage());
+            return;
+        }
         List<Map<String, String>> out = new ArrayList<>();
         try {
             matches(q.get("match[]"), Map.of());
@@ -189,12 +238,19 @@ public final class FakeBackend implements AutoCloseable {
         }
         Map<String, String> q = params(ex);
         String promql = q.get("query");
-        long timeMs = Math.round(Double.parseDouble(q.get("time")) * 1000);
-        requests.add("GET query " + promql + " @" + timeMs);
+        long timeMs;
         Matcher range = RANGE.matcher(promql);
-        List<Map<String, Object>> result = new ArrayList<>();
         String selector = range.matches() ? range.group(1) : promql;
-        long fromMs = range.matches() ? timeMs - Long.parseLong(range.group(2)) * 1000 : timeMs - 300_000;
+        long fromMs;
+        try {
+            timeMs = Math.round(Double.parseDouble(q.get("time")) * 1000);
+            fromMs = range.matches() ? timeMs - Long.parseLong(range.group(2)) * 1000 : timeMs - 300_000;
+        } catch (NumberFormatException bad) {
+            respond(ex, 400, bad.getMessage());
+            return;
+        }
+        requests.add("GET query " + promql + " @" + timeMs);
+        List<Map<String, Object>> result = new ArrayList<>();
         try {
             matches(selector, Map.of());
         } catch (IllegalArgumentException unsupported) {

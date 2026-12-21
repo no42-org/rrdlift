@@ -106,7 +106,7 @@ public final class RepositoryWalker {
         Set<Path> referenced = new HashSet<>();
         Path ds = dir.resolve("ds.properties");
         if (Files.isRegularFile(ds)) {
-            Properties dsProps = load(ds, items, skipped);
+            Properties dsProps = load(ds, skipped);
             if (dsProps != null) {
                 for (String group : new TreeSet<>(dsProps.stringPropertyNames().stream()
                         .map(k -> dsProps.getProperty(k)).collect(Collectors.toSet()))) {
@@ -124,7 +124,7 @@ public final class RepositoryWalker {
                 metas = s.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".meta")).sorted().collect(Collectors.toList());
             }
             for (Path meta : metas) {
-                Properties metaProps = load(meta, items, skipped);
+                Properties metaProps = load(meta, skipped);
                 if (metaProps == null) {
                     continue;
                 }
@@ -209,7 +209,7 @@ public final class RepositoryWalker {
         return "cannot read: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
     }
 
-    private static Properties load(Path file, List<WorkItem> items, List<WalkResult.Skipped> skipped) {
+    private static Properties load(Path file, List<WalkResult.Skipped> skipped) {
         Properties p = new Properties();
         try (InputStream is = Files.newInputStream(file)) {
             p.load(is);

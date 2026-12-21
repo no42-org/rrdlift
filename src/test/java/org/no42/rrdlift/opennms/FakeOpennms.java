@@ -129,7 +129,14 @@ public final class FakeOpennms implements AutoCloseable {
             parts[i] = URLDecoder.decode(parts[i], StandardCharsets.UTF_8);
         }
         if (parts.length == 2 && parts[1].equals("snmpinterfaces")) {
-            List<Map<String, Object>> list = snmp.getOrDefault(Integer.parseInt(parts[0]), List.of());
+            int nodeId;
+            try {
+                nodeId = Integer.parseInt(parts[0]);
+            } catch (NumberFormatException bad) {
+                respond(ex, 400, "");
+                return;
+            }
+            List<Map<String, Object>> list = snmp.getOrDefault(nodeId, List.of());
             if (list.isEmpty()) {
                 respond(ex, 204, "");
             } else {

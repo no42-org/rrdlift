@@ -48,8 +48,10 @@ class VerifierTest {
         backend = FakeBackend.start();
         client = new PromClient(backend.writeUrl(), backend.readUrl(), null);
         plan = Planner.plan(TestRepos.create(tmp.resolve("rrd")), OPENER, new LabelIndex(), null, false);
-        new Backfiller(client, OPENER, new Checkpoint(tmp), new RateLimiter(0), 2, 2000, 0, n -> { },
-                new PrintStream(PrintStream.nullOutputStream())).run(PlanFile.of(plan), false);
+        try (PrintStream sink = new PrintStream(PrintStream.nullOutputStream())) {
+            new Backfiller(client, OPENER, new Checkpoint(tmp), new RateLimiter(0), 2, 2000, 0, n -> { }, sink)
+                    .run(PlanFile.of(plan), false);
+        }
     }
 
     @AfterEach
@@ -61,9 +63,12 @@ class VerifierTest {
         return List.copyOf(plan.writableByFile().keySet());
     }
 
+    Map<String, String> labels(String dsName) {
+        return plan.entries().stream().filter(p -> dsName.equals(p.dsName())).findFirst().orElseThrow().labels();
+    }
+
     TreeMap<Long, Double> stored(String dsName) {
-        PlanEntry e = plan.entries().stream().filter(p -> dsName.equals(p.dsName())).findFirst().orElseThrow();
-        return backend.data().get(e.labels());
+        return backend.data().get(labels(dsName));
     }
 
     @Test
@@ -77,7 +82,7 @@ class VerifierTest {
 
     @Test
     void onlyMissingWhenBackendReturnsNothing() throws Exception {
-        backend.data().clear();
+        backend.clearData();
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).isNotEmpty();
         assertThat(r.onlyMissing()).isTrue();
@@ -90,21 +95,21 @@ class VerifierTest {
 
     @Test
     void notOnlyMissingWithValueMismatch() throws Exception {
-        TreeMap<Long, Double> speed = stored("ifSpeed");
-        Map.Entry<Long, Double> first = speed.firstEntry();
-        speed.put(first.getKey(), first.getValue() + 1);
-        TreeMap<Long, Double> errors = stored("ifInErrors");
-        errors.remove(errors.lastKey());
+        Map<String, String> speedLabels = labels("ifSpeed");
+        Map.Entry<Long, Double> first = stored("ifSpeed").firstEntry();
+        backend.putSample(speedLabels, first.getKey(), first.getValue() + 1);
+        Map<String, String> errorLabels = labels("ifInErrors");
+        backend.removeSample(errorLabels, stored("ifInErrors").lastKey());
         assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).onlyMissing()).isFalse();
     }
 
     @Test
     void detectsChangedGaugeAndMissingCounterSample() throws Exception {
-        TreeMap<Long, Double> speed = stored("ifSpeed");
-        Map.Entry<Long, Double> first = speed.firstEntry();
-        speed.put(first.getKey(), first.getValue() + 1);
-        TreeMap<Long, Double> errors = stored("ifInErrors");
-        errors.remove(errors.lastKey());
+        Map<String, String> speedLabels = labels("ifSpeed");
+        Map.Entry<Long, Double> first = stored("ifSpeed").firstEntry();
+        backend.putSample(speedLabels, first.getKey(), first.getValue() + 1);
+        Map<String, String> errorLabels = labels("ifInErrors");
+        backend.removeSample(errorLabels, stored("ifInErrors").lastKey());
 
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).extracting(Verifier.Mismatch::kind).contains("value", "missing");
@@ -114,11 +119,12 @@ class VerifierTest {
 
     @Test
     void counterToleranceScalesWithValueMagnitude() throws Exception {
+        Map<String, String> octetsLabels = labels("ifHCInOctets");
         TreeMap<Long, Double> octets = stored("ifHCInOctets");
         Long mid = octets.keySet().stream().skip(octets.size() / 2).findFirst().orElseThrow();
         double original = octets.get(mid);
-        octets.put(mid, original + 1024);
-        assertThat(octets.get(mid)).isNotEqualTo(original);
+        backend.putSample(octetsLabels, mid, original + 1024);
+        assertThat(stored("ifHCInOctets").get(mid)).isNotEqualTo(original);
 
         assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
@@ -128,9 +134,10 @@ class VerifierTest {
 
     @Test
     void storedNaNCounterSampleIsADeltaMismatch() throws Exception {
+        Map<String, String> octetsLabels = labels("ifHCInOctets");
         TreeMap<Long, Double> octets = stored("ifHCInOctets");
         Long mid = octets.keySet().stream().skip(octets.size() / 2).findFirst().orElseThrow();
-        octets.put(mid, Double.NaN);
+        backend.putSample(octetsLabels, mid, Double.NaN);
 
         assertThat(new Verifier(client, OPENER, 1e-11).verify(PlanFile.of(plan), f -> true).firstMismatches())
                 .filteredOn(m -> m.kind().equals("delta") && "ifHCInOctets".equals(m.dsName())).isNotEmpty();
@@ -138,7 +145,7 @@ class VerifierTest {
 
     @Test
     void reportKeepsTheFirstTwentyMismatchesAndCountsAll() throws Exception {
-        backend.data().clear();
+        backend.clearData();
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
         assertThat(r.firstMismatches()).hasSize(20);
         assertThat(r.mismatchCount()).isEqualTo(r.samples());
@@ -153,9 +160,9 @@ class VerifierTest {
                 .filter(e -> !e.file().equals(order.get(0)) && "gauge".equalsIgnoreCase(e.mtype())
                         && backend.data().containsKey(e.labels()))
                 .findFirst().orElseThrow();
-        backend.data().keySet().removeIf(labels -> !labels.equals(gauge.labels()));
+        backend.retainSeries(gauge.labels());
         TreeMap<Long, Double> kept = backend.data().get(gauge.labels());
-        kept.put(kept.lastKey(), kept.lastEntry().getValue() + 1);
+        backend.putSample(gauge.labels(), kept.lastKey(), kept.lastEntry().getValue() + 1);
 
         Verifier.Report r = new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true);
 
@@ -171,7 +178,7 @@ class VerifierTest {
         superset.put("node", "live");
         TreeMap<Long, Double> conflicting = new TreeMap<>();
         backend.data().get(e.labels()).keySet().forEach(t -> conflicting.put(t, -1.0));
-        backend.data().put(superset, conflicting);
+        backend.putSeries(superset, conflicting);
 
         assertThat(new Verifier(client, OPENER, 0).verify(PlanFile.of(plan), f -> true).firstMismatches()).isEmpty();
     }
@@ -205,8 +212,8 @@ class VerifierTest {
         String[] args = {"verify", "--plan", planFile.toString(), "--read-url", backend.readUrl().toString(),
                 "--state-dir", tmp.toString(), "--all"};
         assertThat(Main.run(args)).isZero();
-        TreeMap<Long, Double> speed = stored("ifSpeed");
-        speed.put(speed.firstKey(), -42.0);
+        Map<String, String> speedLabels = labels("ifSpeed");
+        backend.putSample(speedLabels, stored("ifSpeed").firstKey(), -42.0);
         assertThat(Main.run(args)).isEqualTo(1);
     }
 
@@ -214,7 +221,7 @@ class VerifierTest {
     void commandSaysHowManyMismatchesItDidNotPrint() throws Exception {
         Path planFile = tmp.resolve("plan.json");
         plan.save(planFile);
-        backend.data().clear();
+        backend.clearData();
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         PrintStream stdout = System.out;
         System.setOut(new PrintStream(out, true));

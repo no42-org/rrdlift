@@ -87,7 +87,12 @@ public final class PromClient {
             double[] values = new double[points.size()];
             for (int i = 0; i < points.size(); i++) {
                 times[i] = Math.round(points.get(i).get(0).asDouble() * 1000);
-                values[i] = Double.parseDouble(points.get(i).get(1).asText());
+                String raw = points.get(i).get(1).asText();
+                try {
+                    values[i] = Double.parseDouble(raw);
+                } catch (NumberFormatException e) {
+                    throw new IOException("GET /api/v1/query returned non-numeric sample value: " + raw, e);
+                }
             }
             out.add(new QueryResult(labels(r.get("metric")), times, values));
         }
