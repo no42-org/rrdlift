@@ -71,3 +71,9 @@ endif
 # Prints nothing without credentials.
 maven-mirror-env:
 	@$(foreach v,$(MAVEN_MIRROR_VARS),echo '$(v)=$($(v))';)
+
+.PHONY: fuzz
+# Fuzzes the native RRD reader for five minutes. A finding fails the run and lands as a regression input under
+# src/test/resources, where `make test` replays it.
+fuzz:
+	JAZZER_FUZZ=1 $(MVN) $(MVN_FLAGS) test -Dtest=NativeRrdtoolReaderFuzzTest

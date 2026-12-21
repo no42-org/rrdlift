@@ -1,6 +1,9 @@
 # Java build
 /target/
 
+# Jazzer's working corpus from make fuzz
+/.cifuzz-corpus/
+
 # AI tools
 _bmad-output/
 _bmad/
