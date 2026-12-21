@@ -20,16 +20,22 @@ class LabelResolverTest {
     static final String P = "org.opennms.timeseries.tin.metatags.";
 
     static MetaTagConfig config(String... tagsAndExpressions) {
+        if (tagsAndExpressions.length % 2 != 0) {
+            throw new IllegalArgumentException("tagsAndExpressions must have even length");
+        }
         Map<String, String> props = new HashMap<>();
-        for (int i = 0; i < tagsAndExpressions.length; i += 2) {
+        for (int i = 0; i + 1 < tagsAndExpressions.length; i += 2) {
             props.put(P + "tag." + tagsAndExpressions[i], tagsAndExpressions[i + 1]);
         }
         return MetaTagConfig.fromProperties(props);
     }
 
     static Map<String, String> live(String resourceId, String name, String... kv) {
+        if (kv.length % 2 != 0) {
+            throw new IllegalArgumentException("kv must have even length");
+        }
         Map<String, String> m = new HashMap<>(Map.of("resourceId", resourceId, "__name__", name, "mtype", "count"));
-        for (int i = 0; i < kv.length; i += 2) {
+        for (int i = 0; i + 1 < kv.length; i += 2) {
             m.put(kv[i], kv[i + 1]);
         }
         return m;

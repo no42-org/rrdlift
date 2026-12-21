@@ -123,8 +123,9 @@ class DriftGuardTest {
 
     @Test
     void pendingQueriesAreBoundedByTheCanarySize() throws Exception {
-        new DriftGuard(plan(pending(1), pending(2), pending(3), pending(4)), client, 2, 1,
-                new PrintStream(PrintStream.nullOutputStream())).checkLive(NOW);
+        try (PrintStream sink = new PrintStream(PrintStream.nullOutputStream())) {
+            new DriftGuard(plan(pending(1), pending(2), pending(3), pending(4)), client, 2, 1, sink).checkLive(NOW);
+        }
         assertThat(backend.requests()).filteredOn(r -> r.startsWith("GET series")).hasSize(2);
     }
 
@@ -184,12 +185,14 @@ class DriftGuardTest {
     void guardFailureStopsBackfillBeforeWriting(@TempDir Path tmp) throws Exception {
         RrdOpener opener = new RrdOpener(RrdOpener.Mode.NATIVE, null);
         Plan p = Planner.plan(TestRepos.create(tmp.resolve("rrd")), opener, new LabelIndex(), null, false);
-        Backfiller b = new Backfiller(client, opener, new Checkpoint(tmp), new RateLimiter(0), 1, 2000, 0, n -> { },
-                new PrintStream(PrintStream.nullOutputStream()));
-        b.setPassGuard(pass -> {
-            throw new DriftGuard.DriftException("drift");
-        });
-        assertThatThrownBy(() -> b.run(PlanFile.of(p), false)).isInstanceOf(DriftGuard.DriftException.class);
+        try (PrintStream sink = new PrintStream(PrintStream.nullOutputStream())) {
+            Backfiller b = new Backfiller(client, opener, new Checkpoint(tmp), new RateLimiter(0), 1, 2000, 0,
+                    n -> { }, sink);
+            b.setPassGuard(() -> {
+                throw new DriftGuard.DriftException("drift");
+            });
+            assertThatThrownBy(() -> b.run(PlanFile.of(p), false)).isInstanceOf(DriftGuard.DriftException.class);
+        }
         assertThat(backend.writeCount()).isZero();
     }
 
@@ -202,7 +205,7 @@ class DriftGuardTest {
         }
         new DriftGuard(plan(entries), client, 50, 7).checkLive(NOW);
         List<String> first = List.copyOf(backend.requests());
-        backend.requests().clear();
+        backend.clearRequests();
         new DriftGuard(plan(entries), client, 50, 7).checkLive(NOW);
 
         assertThat(first).filteredOn(r -> r.startsWith("GET series")).hasSize(50).doesNotHaveDuplicates();

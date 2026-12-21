@@ -62,20 +62,20 @@ public final class DumpXmlParser {
                 String t = text.toString().trim();
                 switch (p) {
                     case "rrd/version" -> version = t;
-                    case "rrd/step" -> step = Long.parseLong(t);
-                    case "rrd/lastupdate" -> lastUpdate = Long.parseLong(t);
+                    case "rrd/step" -> step = parseLong(t, p);
+                    case "rrd/lastupdate" -> lastUpdate = parseLong(t, p);
                     case "rrd/ds/name" -> name = t;
                     case "rrd/ds/type" -> type = t;
-                    case "rrd/ds/minimal_heartbeat" -> heartbeat = Long.parseLong(t);
+                    case "rrd/ds/minimal_heartbeat" -> heartbeat = parseLong(t, p);
                     case "rrd/ds/min" -> min = number(t);
                     case "rrd/ds/max" -> max = number(t);
                     case "rrd/ds/last_ds" -> lastValue = number(t);
                     case "rrd/ds/value" -> pdpValue = number(t);
-                    case "rrd/ds/unknown_sec" -> unknownSec = Long.parseLong(t);
+                    case "rrd/ds/unknown_sec" -> unknownSec = parseLong(t, p);
                     case "rrd/ds" -> dataSources.add(
                             new DataSource(name, type, heartbeat, min, max, lastValue, pdpValue, unknownSec));
                     case "rrd/rra/cf" -> cf = t;
-                    case "rrd/rra/pdp_per_row" -> pdpPerRow = Long.parseLong(t);
+                    case "rrd/rra/pdp_per_row" -> pdpPerRow = parseLong(t, p);
                     case "rrd/rra/params/xff" -> xff = number(t);
                     case "rrd/rra/database/row/v" -> row.add(number(t));
                     case "rrd/rra/database/row" -> {
@@ -93,6 +93,14 @@ public final class DumpXmlParser {
             }
         }
         return new RrdFile(version, step, lastUpdate, List.copyOf(dataSources), List.copyOf(archives));
+    }
+
+    private static long parseLong(String s, String element) throws XMLStreamException {
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            throw new XMLStreamException("invalid " + element + ": " + s, e);
+        }
     }
 
     /** Parses a dump number; {@code NaN}, {@code U} and anything unparsable become NaN. */
