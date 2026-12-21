@@ -11,6 +11,8 @@ The README describes the operator workflow: preflight, snapshot-labels, plan, ba
 - One unit test: `./mvnw test -Dtest=PlannerTest`.
   One integration test: `./mvnw test-compile failsafe:integration-test failsafe:verify -Dit.test=PrometheusIT`.
 - `make fmt` fixes what `make fmt-check` reports.
+- `make fuzz` runs Jazzer against the native RRD reader for five minutes.
+  `make test` only replays the saved inputs of `NativeRrdtoolReaderFuzzTest`.
 
 ## Architecture
 
