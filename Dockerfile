@@ -3,7 +3,7 @@
 #
 # The image ships the jar that make build or make release-build left in target/.
 # It is the jar CI tested and releases, and it was built through the Maven mirror, so the image build runs no Maven.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="rrdlift" \
       org.opencontainers.image.description="Migrates OpenNMS RRDtool and JRobin history into Prometheus-compatible backends" \
