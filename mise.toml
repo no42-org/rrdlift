@@ -12,4 +12,4 @@ java = "temurin-25.0.5+8.0.LTS" # maven gradle
 trivy = "0.77.0"
 syft = "1.57.2"
 cosign = "3.1.7"
-hadolint = "2.19.0" # container
+hadolint = "2.20.0" # container
